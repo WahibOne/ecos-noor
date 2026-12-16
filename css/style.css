@@ -1,0 +1,52 @@
+:root{color-scheme:light dark;--p:#6D5BD0;--fond:#F6F5FB;--carte:#fff;--texte:#1D1A2E;--doux:#625E78;--trait:#E2DFF0;
+--jamais:#8A8F98;--faible:#D64545;--moyen:#E8892B;--bien:#2E9E6B;--top:#2F7FD1;--PS:#E5674F;--SS:#7A67FF;--PSS:#1F9E9A}
+@media(prefers-color-scheme:dark){:root{--fond:#131120;--carte:#1E1B30;--texte:#F1EFFA;--doux:#ADA8C6;--trait:#332F4D}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--fond);color:var(--texte);font:16px/1.4 system-ui,sans-serif;
+padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+header,main{max-width:640px;margin:auto;padding:16px}
+header{padding-bottom:0}
+h1{font-size:1.75rem}
+h2{font-size:1rem;margin:20px 0 8px}
+header p,.doux{color:var(--doux)}
+ul{list-style:none;padding:0}
+li{background:var(--carte);border:1px solid var(--trait);border-left:6px solid var(--c,var(--p));border-radius:10px;padding:12px;margin-bottom:8px}
+li strong{display:block}
+.puces{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.puce{font-size:.8rem;border:1.5px solid var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border-radius:99px;padding:1px 9px}
+dl{display:grid;grid-template-columns:1fr auto;gap:10px;background:var(--carte);border-radius:10px;padding:14px}
+dd{text-align:right;font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--carte);border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
+nav a{display:flex;flex-direction:column;align-items:center;min-height:60px;justify-content:center;color:var(--doux);text-decoration:none;font-size:.7rem}
+nav span{font-size:1.3rem}
+nav a[aria-current]{color:var(--texte);font-weight:700;box-shadow:inset 0 3px var(--p)}
+a:focus-visible{outline:3px solid var(--p);outline-offset:-3px}
+button{font:inherit;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--p);background:var(--carte);color:var(--texte)}
+#valider{background:var(--p);color:#fff}
+input[type=file]{width:100%;margin:8px 0;min-height:44px}
+summary{min-height:44px;display:flex;align-items:center}
+label{display:block;margin-bottom:12px}
+input,select,textarea{display:block;width:100%;font:inherit;min-height:44px;padding:8px;border-radius:8px;border:1px solid var(--trait);background:var(--carte);color:var(--texte)}
+input[type=checkbox]{display:inline;width:auto;min-height:0}
+.alerte{border:2px solid var(--faible);border-radius:10px;padding:12px;margin:12px 0;font-weight:700}
+li{position:relative}
+.saisir,.puces+.fiche{margin-top:8px}
+.saisir::after,.puces+.fiche::after{content:"";position:absolute;inset:0}
+dialog{margin:auto auto 0;width:100%;max-width:640px;max-height:92dvh;border:0;border-radius:16px 16px 0 0;padding:16px;background:var(--fond);color:var(--texte)}
+dialog::backdrop{background:#0008}
+.grille{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:12px}
+.grille button{padding:0;min-height:48px;font-weight:700}
+#info{position:fixed;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;background:var(--carte);border:2px solid var(--p);border-radius:10px;padding:8px 12px}
+#info[hidden]{display:none}
+.barre{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
+#ordre li{display:flex;align-items:center;gap:8px;padding:6px 10px}
+#ordre label{flex:1;margin:0}
+#ordre input{display:inline;width:auto;min-height:0}
+.poignee{touch-action:none;cursor:grab;font-size:1.6rem;padding:4px 10px;user-select:none}
+.glisse{opacity:.6}
+button:disabled{opacity:.35}
+.filtres{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;margin-top:8px}
+progress{display:block;width:100%;accent-color:var(--p)}
+.fete{position:fixed;top:30%;left:50%;translate:-50% 0;width:min(90%,360px);text-align:center;font-weight:700;font-size:1.3rem;background:var(--carte);border:3px solid var(--p);border-radius:16px;padding:20px;pointer-events:none;animation:fete .5s cubic-bezier(.3,1.6,.6,1)}
+@keyframes fete{from{scale:.4;opacity:0}}
+a{color:var(--texte)}
