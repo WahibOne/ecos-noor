@@ -6,6 +6,7 @@ import { ecranProgression, feter } from './progression.js';
 import { brancherExport, rappel, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
 import { brancherSaisie } from './saisie.js';
+import { brancherSync } from './sync.js';
 import { ecranSemaine, brancherSemaine } from './semaine.js';
 
 const TITRES = { aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
@@ -99,7 +100,7 @@ ouvrir().then(() => {
   brancherStations(vue, () => afficher().catch(erreur));
   brancherSemaine(vue, () => afficher().catch(erreur));
   document.addEventListener('visibilitychange', () => document.hidden || location.hash === '#reglages' || document.querySelector('dialog[open]') || afficher().catch(erreur));
-  return afficher();
+  return afficher().then(() => { brancherSync(afficher).catch(console.error); });
 }).catch(erreur);
 
 const CATEGORIES = { nouvelles: 'Nouvelles', modifiees: 'Modifiées', identiques: 'Identiques', doublons: 'Doublons probables', erreurs: 'Erreurs' };

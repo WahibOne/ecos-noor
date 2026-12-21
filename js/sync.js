@@ -1,0 +1,122 @@
+// Connexion Google et synchronisation Supabase. L'application reste utilisable hors ligne.
+import { tout, enregistrer, supprimer } from './db.js';
+import { fusionner } from './fusion.js';
+
+const client = window.supabase.createClient('https://wvoqenrhhfnlanhchidd.supabase.co',
+  'sb_publishable_TNkzVkZgPAdrDJos7-g_9g_sCO2UwTg', { auth: { flowType: 'pkce' } });
+
+const verifier = ({ data, error }) => { if (error) throw error; return data; };
+async function lireTable(table, ordre) {
+  const lignes = [];
+  for (;;) {
+    let q = client.from(table).select('*');
+    for (const c of ordre) q = q.order(c);
+    const page = verifier(await q.range(lignes.length, lignes.length + 999));
+    lignes.push(...page);
+    if (page.length < 1000) return lignes;
+  }
+}
+const paquets = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, (i + 1) * n));
+
+const champs = (o, noms) => Object.fromEntries(noms.map(n => [n, o[n]]));
+const STATION = ['id', 'titre', 'type', 'matieres', 'sdd', 'domaines'];
+const PARTAGES = ['principal', 'planning', 'fetes'];
+
+const TABLES = [
+  { nom: 'stations', ordre: ['id'], cle: r => r.id,
+    versLigne: o => champs(o, STATION), versLocal: r => champs(r, STATION), cleLocale: o => o.id },
+  { nom: 'tentatives', ordre: ['id'], cle: r => r.id,
+    versLigne: t => ({ id: t.uid, station_id: t.stationId, date: t.date, heure: t.heure ?? null, note: +t.note,
+      commentaire: t.commentaire || '', importee: !!t.importee, mode: t.mode ?? null }),
+    versLocal: (r, ancien) => ({ ...(ancien && { id: ancien.id }), uid: r.id, stationId: r.station_id, date: r.date,
+      ...(r.heure && { heure: r.heure }), note: +r.note, commentaire: r.commentaire, importee: r.importee,
+      ...(r.mode && { mode: r.mode }) }),
+    cleLocale: o => o.id },
+  { nom: 'affectations', ordre: ['date', 'station_id'], cle: r => `${r.date}|${r.station_id}`,
+    versLigne: a => ({ date: a.date, station_id: a.stationId, ordre: a.ordre }),
+    versLocal: r => ({ date: r.date, stationId: r.station_id, ordre: r.ordre }),
+    cleLocale: o => [o.date, o.stationId] },
+  { nom: 'reglages', ordre: ['cle'], cle: r => r.cle,
+    versLigne: o => ({ cle: o.cle, valeur: o }), versLocal: r => r.valeur, cleLocale: o => o.cle }
+];
+
+async function synchroniserTable(t, base) {
+  const serveur = (await lireTable(t.nom, t.ordre)).map(r => t.versLigne(t.versLocal(r)));
+  let locaux = await tout(t.nom);
+  if (t.nom === 'reglages') locaux = locaux.filter(o => PARTAGES.includes(o.cle));
+  if (t.nom === 'tentatives') {
+    for (const o of locaux) if (!o.uid) { o.uid = crypto.randomUUID(); await enregistrer(t.nom, o); }
+    // Notes importées en double sur deux appareils : on garde celle du serveur
+    const connues = new Set(serveur.map(r => r.id));
+    const importees = new Set(serveur.filter(r => r.importee).map(r => r.station_id));
+    for (const o of [...locaux]) if (o.importee && !connues.has(o.uid) && importees.has(o.stationId)) {
+      await supprimer(t.nom, o.id);
+      locaux.splice(locaux.indexOf(o), 1);
+    }
+  }
+  // Premier contact : le planning du serveur remplace celui de l'appareil
+  if (t.nom === 'affectations' && !base && serveur.length) {
+    for (const o of locaux) await supprimer(t.nom, t.cleLocale(o));
+    locaux = [];
+  }
+  const parCle = new Map(locaux.map(o => [t.cle(t.versLigne(o)), o]));
+  const r = fusionner(new Map([...parCle].map(([k, o]) => [k, t.versLigne(o)])),
+    new Map(serveur.map(x => [t.cle(x), x])), base || {});
+
+  for (const p of paquets(r.envoyer, 500)) verifier(await client.from(t.nom).upsert(p));
+  if (t.nom === 'affectations') {
+    for (const date of new Set(r.effacer.map(x => x.date)))
+      verifier(await client.from(t.nom).delete().eq('date', date)
+        .in('station_id', r.effacer.filter(x => x.date === date).map(x => x.station_id)));
+  } else {
+    const colonne = t.nom === 'reglages' ? 'cle' : 'id';
+    for (const p of paquets(r.effacer.map(t.cle), 100)) verifier(await client.from(t.nom).delete().in(colonne, p));
+  }
+  for (const x of r.ecrire) await enregistrer(t.nom, t.versLocal(x, parCle.get(t.cle(x))));
+  for (const x of r.retirer) await supprimer(t.nom, t.cleLocale(parCle.get(t.cle(x))));
+  return { base: r.base, change: r.ecrire.length + r.retirer.length > 0 };
+}
+
+export async function brancherSync(rafraichir) {
+  const zone = document.querySelector('#sync');
+  const etat = zone.querySelector('span'), bouton = zone.querySelector('button');
+  let session, enCours, minuteur;
+
+  async function synchroniser() {
+    if (!session || enCours) return;
+    enCours = true;
+    etat.textContent = 'Synchronisation…';
+    try {
+      if (!verifier(await client.rpc('is_allowed'))) throw new Error('Ce compte n’est pas autorisé.');
+      const memoire = JSON.parse(localStorage.getItem('ecos-sync') || '{}');
+      let change = false;
+      for (const t of TABLES) {
+        const r = await synchroniserTable(t, memoire[t.nom]);
+        memoire[t.nom] = r.base;
+        localStorage.setItem('ecos-sync', JSON.stringify(memoire));
+        change ||= r.change;
+      }
+      etat.textContent = 'Synchronisé';
+      if (change && !document.querySelector('dialog[open]')) await rafraichir();
+    } catch (e) {
+      console.error(e);
+      etat.textContent = `Non synchronisé : ${e.message}`;
+    } finally { enCours = false; }
+  }
+  const bientot = () => { clearTimeout(minuteur); minuteur = setTimeout(synchroniser, 3000); };
+
+  bouton.addEventListener('click', async () => {
+    if (session) return synchroniser();
+    const { error } = await client.auth.signInWithOAuth({ provider: 'google',
+      options: { redirectTo: location.origin + location.pathname } });
+    if (error) etat.textContent = error.message;
+  });
+  addEventListener('online', synchroniser);
+  document.addEventListener('visibilitychange', bientot);
+  for (const type of ['click', 'change']) document.addEventListener(type, e => zone.contains(e.target) || bientot());
+
+  session = (await client.auth.getSession()).data.session;
+  zone.hidden = false;
+  bouton.textContent = session ? 'Synchroniser' : 'Se connecter avec Google';
+  await synchroniser();
+}
