@@ -13,6 +13,7 @@ import { ecranSemaine, brancherSemaine } from './semaine.js';
 const TITRES = { aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
+let avancesOuvert = false;
 
 // Thème clair / sombre : bouton déplacé dans Réglages
 const racine = document.documentElement;
@@ -21,7 +22,11 @@ const majTheme = () => {
   document.querySelector('meta[name=theme-color]').content = sombre() ? '#100A1F' : '#7C3AED';
   const btn = document.querySelector('#theme');
   if (btn) {
-    btn.textContent = sombre() ? '☀️ Passer en mode clair' : '🌙 Passer en mode sombre';
+    btn.textContent = sombre() ? '☀️ Mode clair' : '🌙 Mode sombre';
+  }
+  const etatTheme = document.querySelector('#theme-etat');
+  if (etatTheme) {
+    etatTheme.textContent = sombre() ? 'Mode sombre actif' : 'Mode clair actif';
   }
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', majTheme);
@@ -113,25 +118,79 @@ const ECRANS = {
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
   stations: d => ecranStations(d, { echapper, liste }),
   progression: d => ecranProgression(d, { echapper }),
-  reglages: ({ reglages: r, plan }) => {
+  reglages: ({ reglages: r, plan, stations }) => {
     const auj = jour();
     const nombre = (id, nom) => `<label>${nom}<input type="number" id="${id}" min="0" max="50" value="${r[id]}"></label>`;
-    const libres = (r.joursLibres || []).filter(d => d >= auj).sort();
-    return `<label>Date de départ<input type="date" id="dateDepart" max="${r.dateEcos}" value="${r.dateDepart || auj}"></label>` +
-      `<p class="doux note-reglage">Les stations prévues avant cette date ne sont plus comptées en retard (${plan.retard} en retard actuellement).</p>` +
-      `<label>Date des ECOS<input type="date" id="dateEcos" min="${r.dateDepart || ''}" value="${r.dateEcos}"></label>` +
-      nombre('stationsParSoir', 'Stations par soir') + nombre('stationsParJourWeekend', 'Stations par jour de week-end') +
-      `<h2>Jours libres</h2><p class="doux">Aucune station n’est prévue ces jours-là, et ta série n’est pas coupée.</p>
-      <label>Ajouter un jour libre<input type="date" id="nouveauLibre" min="${auj}" max="${r.dateEcos}"></label>
-      <p><button id="ajouterLibre">Ajouter ce jour</button></p>` +
-      (libres.length ? `<ul id="libres">${libres.map(d => `<li>${dateComplete(d)} <button class="retirerLibre" data-jour="${d}" aria-label="Retirer le ${dateLongue(d)}">Retirer</button></li>`).join('')}</ul>` : '<p class="doux">Aucun jour libre à venir.</p>') +
-      `<p><button id="sauver">Enregistrer les réglages</button></p>
-      <div class="reglage-ligne"><span>Apparence</span><button type="button" id="theme">${sombre() ? '☀️ Passer en mode clair' : '🌙 Passer en mode sombre'}</button></div>
-      <div class="reglage-ligne"><span>Synchronisation</span><span class="sync-statut"><i class="pastille-sync" aria-hidden="true"></i>${document.documentElement.dataset.sync === 'ok' ? 'À jour' : document.documentElement.dataset.sync === 'erreur' ? 'Erreur' : 'En attente'}</span></div>
-      <p class="doux">Rang de départ : ${r.rangDepart}</p>
-      ${BLOC_SAUVEGARDE}<h2>Importer des stations</h2><p class="doux">ZIP ou HTML de la page DocECOS enregistrée, ou CSV.</p>
-      <input type="file" id="fichier" aria-label="Fichier à importer" accept=".zip,.html,.htm,.csv">
-      <div id="apercu" aria-live="polite"></div>`;
+    const syncEtat = document.documentElement.dataset.sync;
+    const syncLabel = syncEtat === 'ok' ? 'À jour' : syncEtat === 'cours' ? 'Synchronisation…' : syncEtat === 'erreur' ? 'Erreur' : 'En attente';
+    const hasDemo = stations.some(s => s.id.startsWith('demo-'));
+    return `<div class="reglages-page">
+      <section class="reglage-bloc" aria-labelledby="titre-reglages-planning">
+        <div class="reglage-bloc-entete">
+          <h2 id="titre-reglages-planning">Planning &amp; rythme</h2>
+          <p class="doux">Ajuste tes dates et le nombre de stations prévues chaque jour.</p>
+        </div>
+        <div class="reglage-grille">
+          <label>Date de départ<input type="date" id="dateDepart" max="${r.dateEcos}" value="${r.dateDepart || auj}"></label>
+          <label>Date des ECOS<input type="date" id="dateEcos" min="${r.dateDepart || ''}" value="${r.dateEcos}"></label>
+        </div>
+        <p class="doux note-reglage">Les stations prévues avant la date de départ ne sont plus comptées en retard (${plan.retard} en retard actuellement).</p>
+        <div class="reglage-grille">
+          ${nombre('stationsParSoir', 'Stations par soir')}
+          ${nombre('stationsParJourWeekend', 'Stations par jour de week-end')}
+        </div>
+        <div class="reglage-actions-principales">
+          <button type="button" id="sauver">Enregistrer les réglages</button>
+        </div>
+      </section>
+      <section class="reglage-bloc" aria-labelledby="titre-reglages-app">
+        <div class="reglage-bloc-entete">
+          <h2 id="titre-reglages-app">Application</h2>
+          <p class="doux">Préférences d’affichage et suivi du compte.</p>
+        </div>
+        <div class="reglage-liste">
+          <div class="reglage-ligne">
+            <div class="reglage-ligne-info">
+              <strong>Apparence</strong>
+              <small class="doux" id="theme-etat">${sombre() ? 'Mode sombre actif' : 'Mode clair actif'}</small>
+            </div>
+            <button type="button" id="theme">${sombre() ? '☀️ Mode clair' : '🌙 Mode sombre'}</button>
+          </div>
+          <div class="reglage-ligne">
+            <div class="reglage-ligne-info">
+              <strong>Synchronisation</strong>
+              <small class="doux">Multi-appareils</small>
+            </div>
+            <span class="sync-statut"><i class="pastille-sync" aria-hidden="true"></i>${syncLabel}</span>
+          </div>
+          <div class="reglage-ligne">
+            <div class="reglage-ligne-info">
+              <strong>Rang de départ</strong>
+              <small class="doux">Référence du rang virtuel</small>
+            </div>
+            <span class="reglage-valeur">${Number(r.rangDepart || 0).toLocaleString('fr-FR')}</span>
+          </div>
+        </div>
+      </section>
+      <details id="reglages-avances" class="reglages-avances"${avancesOuvert ? ' open' : ''}>
+        <summary>
+          <span class="avances-titre">
+            <strong>Réglages avancés</strong>
+            <small class="doux">Sauvegarde, export et importation de stations</small>
+          </span>
+        </summary>
+        <div class="avances-corps">
+          ${BLOC_SAUVEGARDE}
+          <div class="avances-section">
+            <h3>Importer des stations</h3>
+            <p class="doux">ZIP ou HTML de la page DocECOS enregistrée, ou CSV.</p>
+            <input type="file" id="fichier" aria-label="Fichier à importer" accept=".zip,.html,.htm,.csv">
+            <div id="apercu" aria-live="polite"></div>
+          </div>
+        </div>
+      </details>
+      ${hasDemo ? '<div class="reglages-demo"><button type="button" id="demo" class="danger">Supprimer les données de démonstration</button></div>' : ''}
+    </div>`;
   }
 };
 
@@ -146,8 +205,7 @@ async function afficher() {
     document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${places(d.tentatives, d.reglages.rangDepart).toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - places(d.tentatives, d.reglages.rangDepart)).toLocaleString('fr-FR')}</small></span>`;
   }
   vue.innerHTML = (nom !== 'aujourdhui' ? '' : d.stations.length ? '' : '<p class="alerte">Commencez par <a href="#reglages">importer vos stations</a>.</p>') +
-    ECRANS[nom](d) + (nom === 'reglages' && d.stations.some(s => s.id.startsWith('demo-'))
-      ? '<p><button id="demo">Supprimer les données de démonstration</button></p>' : '');
+    ECRANS[nom](d);
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === `#${nom}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
@@ -165,9 +223,13 @@ ouvrir().then(() => {
   document.querySelector('#accueil').hidden = !!localStorage.getItem('ecos-connecte');
   vue.classList.add('entree'); setTimeout(() => vue.classList.remove('entree'), 900);
   addEventListener('hashchange', () => {
+    if (location.hash !== '#reglages') avancesOuvert = false;
     const changer = () => afficher().then(() => { scrollTo(0, 0); vue.classList.remove('entree'); void vue.offsetWidth; vue.classList.add('entree'); clearTimeout(fin); fin = setTimeout(() => vue.classList.remove('entree'), 900); }).catch(erreur);
     document.startViewTransition ? document.startViewTransition(changer) : changer();
   });
+  vue.addEventListener('toggle', e => {
+    if (e.target.id === 'reglages-avances') avancesOuvert = e.target.open;
+  }, true);
   brancherSaisie(vue, afficher, feter);
   brancherExport(vue, afficher);
   brancherStations(vue, () => afficher().catch(erreur));
@@ -186,12 +248,12 @@ vue.addEventListener('change', async e => {
   zone.textContent = 'Analyse en cours…';
   try {
     const r = attente = await preparer(e.target.files[0]);
-    zone.innerHTML = '<h2>Aperçu</h2>' + Object.entries(CATEGORIES).map(([c, nom]) =>
+    zone.innerHTML = '<h4>Aperçu de l’import</h4>' + Object.entries(CATEGORIES).map(([c, nom]) =>
       `<details><summary>${nom} : ${r[c].length}</summary><ul>${r[c].map(s =>
         `<li><strong>${echapper(s.titre)}</strong>${echapper(s.detail || s.type || '')}</li>`).join('')}</ul></details>`).join('') +
       `<p>Notes à importer : ${r.notes.length}</p>` +
       (r.doublons.length ? '<label><input type="checkbox" id="doublons"> Importer aussi les doublons probables</label>' : '') +
-      '<p><button id="valider">Valider l’import</button> <button id="annuler">Annuler</button></p>';
+      '<div class="reglage-boutons"><button type="button" id="valider">Valider l’import</button><button type="button" id="annuler">Annuler</button></div>';
   } catch (err) {
     zone.textContent = `Fichier illisible. ${err.message}`;
   }
@@ -298,8 +360,8 @@ function lireChamps(r) {
 
 vue.addEventListener('click', async e => {
   const btnPlus = e.target.closest('#plus');
-  const { id, classList, dataset } = e.target;
-  if (!btnPlus && !['sauver', 'ajouterLibre'].includes(id) && !classList.contains('retirerLibre')) return;
+  const { id } = e.target;
+  if (!btnPlus && id !== 'sauver') return;
   try {
     const r = await lire('reglages', 'principal');
     let message = 'Réglages enregistrés.';
@@ -352,20 +414,11 @@ vue.addEventListener('click', async e => {
       await afficher();
       return;
     } else {
-      lireChamps(r); // les autres champs en cours de saisie ne sont pas perdus
-      const libres = new Set(r.joursLibres);
-      if (id === 'ajouterLibre') {
-        const d = vue.querySelector('#nouveauLibre').value;
-        if (!d || d < jour() || d > r.dateEcos) return vue.querySelector('#nouveauLibre').focus();
-        libres.add(d);
-        message = 'Jour libre ajouté.';
-      }
-      if (classList.contains('retirerLibre')) { libres.delete(dataset.jour); message = 'Jour libre retiré.'; }
-      r.joursLibres = [...libres].sort();
+      lireChamps(r);
     }
     await enregistrer('reglages', r);
     await afficher();
-    if (message) vue.insertAdjacentHTML('afterbegin', `<p role="status">${message}</p>`);
+    if (message) vue.insertAdjacentHTML('afterbegin', `<p class="alerte succes" role="status">${echapper(message)}</p>`);
   } catch (err) {
     if (btnPlus) delete btnPlus.dataset.enCours;
     if (err.saisie) {

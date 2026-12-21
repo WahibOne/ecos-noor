@@ -57,10 +57,18 @@ export async function rappel() {
     <a href="#reglages">Sauvegarder</a></p>`;
 }
 
-export const BLOC_SAUVEGARDE = `<h2>Sauvegarde</h2>
-  <p><button id="sauvegarder">Sauvegarder (JSON)</button> <button id="exporter">Exporter le suivi (CSV)</button></p>
-  <label>Restaurer une sauvegarde<input type="file" id="restauration" accept=".json,application/json"></label>
-  <div id="confirmation" aria-live="polite"></div>`;
+export const BLOC_SAUVEGARDE = `<div class="avances-section">
+  <h3>Sauvegarde &amp; export</h3>
+  <p class="doux">Exporte tes données pour les conserver hors de l’application ou les transférer.</p>
+  <div class="reglage-boutons">
+    <button type="button" id="sauvegarder">Sauvegarder (JSON)</button>
+    <button type="button" id="exporter">Exporter le suivi (CSV)</button>
+  </div>
+  <label class="champ-fichier">Restaurer une sauvegarde (JSON)
+    <input type="file" id="restauration" accept=".json,application/json">
+  </label>
+  <div id="confirmation" aria-live="polite"></div>
+</div>`;
 
 export function brancherExport(vue, rafraichir) {
   let attente, pret = {};
@@ -88,7 +96,7 @@ export function brancherExport(vue, rafraichir) {
     try {
       attente = lireSauvegarde(await e.target.files[0].text());
       vue.querySelector('#confirmation').innerHTML = `<p class="alerte">Restaurer remplace toutes les données actuelles par ${attente.stations.length} stations et ${attente.tentatives.length} tentatives.</p>
-        <button id="remplacer">Remplacer mes données</button>`;
+        <button type="button" id="remplacer" class="danger">Remplacer mes données</button>`;
     } catch (err) { attente = null; message(err.message); }
     e.target.value = '';
   });
