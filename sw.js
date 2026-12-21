@@ -1,6 +1,6 @@
 // Changer le numéro de version à chaque mise en ligne
 const PREFIXE = 'ecos-noor-';
-const CACHE = PREFIXE + 'v10';
+const CACHE = PREFIXE + 'v12';
 const FICHIERS = ['./', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/db.js', './js/seed.js', './js/planning.js', './js/export.js', './js/stats.js', './js/stations.js', './js/progression.js', './js/saisie.js', './js/semaine.js', './js/import.js', './js/sync.js', './js/fusion.js', './js/vendor/supabase.js', './js/vendor/jszip.min.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];

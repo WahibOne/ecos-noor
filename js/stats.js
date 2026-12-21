@@ -1,5 +1,5 @@
 // Calculs purs (testables avec Node)
-import { plus, capacite } from './planning.js';
+import { plus, capaciteBase } from './planning.js';
 
 export const normaliser = t => String(t).normalize('NFD').replace(/\p{M}/gu, '')
   .toLowerCase().replace(/œ/g, 'oe').replace(/’/g, "'");
@@ -12,16 +12,17 @@ export function places(tentatives, rangDepart) {
   return Math.max(1, rangDepart - gains);
 }
 
-// Vrai si chaque station prévue a été notée entre sa date prévue et « jusqua » (les imports ne comptent pas)
-export const atteint = (prevues, tentatives, jusqua) => prevues.length > 0 && prevues.every(a =>
-  tentatives.some(t => !t.importee && t.stationId === a.stationId && t.date >= a.date && t.date <= (jusqua || a.date)));
+// Vrai si chaque station prévue a été notée entre sa date prévue et « jusqua » (les imports ne comptent pas).
+// « extras » : nombre de stations facultatives (supplémentaires) qu'on peut ne pas avoir faites.
+export const atteint = (prevues, tentatives, jusqua, extras = 0) => prevues.length > extras &&
+  prevues.filter(a => !tentatives.some(t => !t.importee && t.stationId === a.stationId && t.date >= a.date && t.date <= (jusqua || a.date))).length <= extras;
 
 export function serie(aujourdhui, affectations, tentatives, reglages) {
   const debut = affectations.reduce((m, a) => a.date < m ? a.date : m, aujourdhui);
   let n = 0;
   for (let d = aujourdhui; d >= debut; d = plus(d, -1)) {
-    if (!capacite(d, reglages)) continue; // week-end libre : ni compté, ni cassé
-    if (atteint(affectations.filter(a => a.date === d), tentatives)) n++;
+    if (!capaciteBase(d, reglages)) continue; // jour libre : ni compté, ni cassé
+    if (atteint(affectations.filter(a => a.date === d), tentatives, undefined, reglages.extras?.[d] || 0)) n++;
     else if (d !== aujourdhui) break; // la journée en cours ne casse pas la série
   }
   return n;

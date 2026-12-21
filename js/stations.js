@@ -57,7 +57,7 @@ export function brancherStations(vue, rafraichir) {
         <label>Note<input type="number" name="note" min="0" max="20" step="any" inputmode="decimal" value="${t.note}" required></label>
         <label>Commentaire<textarea name="commentaire">${echapper(t.commentaire)}</textarea></label>
         <button>Enregistrer</button> <button type="button" class="effacer">Supprimer</button></form></details>`).join('')
-        : '<p>Aucune tentative.</p>');
+        : '<p>Aucune note pour le moment.</p>');
   }
 
   vue.addEventListener('click', async e => {

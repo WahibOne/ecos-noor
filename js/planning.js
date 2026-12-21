@@ -8,19 +8,32 @@ export function samedisDuMois(mois) {
   for (let d = `${mois}-01`; d.startsWith(mois); d = plus(d, 1)) if (semaine(d) === 6) liste.push(d);
   return liste;
 }
-// Le samedi choisi pour ce mois, sinon le dernier
+// Ancien réglage : un seul samedi libre par mois (le dernier par défaut)
 export const samediLibre = (mois, choisis) =>
   choisis.find(d => d.startsWith(mois)) || samedisDuMois(mois).at(-1);
 
-export function capacite(date, r) {
-  const j = semaine(date);
-  if (j !== 0 && j !== 6) return r.stationsParSoir;
-  const samedi = j === 6 ? date : plus(date, -1);
-  return samediLibre(samedi.slice(0, 7), r.weekendsLibres) === samedi ? 0 : r.stationsParJourWeekend;
+// Transforme l'ancien réglage en liste de jours libres (samedi + dimanche de chaque mois)
+export function migrerJoursLibres(r, depart, fin) {
+  const jours = [];
+  for (let m = depart.slice(0, 7); m <= fin.slice(0, 7);
+    m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 1)).toISOString().slice(0, 7)) {
+    const s = samediLibre(m, r.weekendsLibres || []);
+    if (s) jours.push(s, plus(s, 1));
+  }
+  return jours.filter(d => d >= depart);
 }
 
+// Capacité normale du jour : 0 si le jour est libre
+export function capaciteBase(date, r) {
+  if ((r.joursLibres || []).includes(date)) return 0;
+  const j = semaine(date);
+  return j !== 0 && j !== 6 ? r.stationsParSoir : r.stationsParJourWeekend;
+}
+// Capacité du jour, avec les stations supplémentaires demandées
+export const capacite = (date, r) => capaciteBase(date, r) + (r.extras?.[date] || 0);
+
 export const signature = r => JSON.stringify(
-  [r.dateEcos, r.ordreMatieres, r.weekendsLibres, r.stationsParSoir, r.stationsParJourWeekend]);
+  [r.dateEcos, r.ordreMatieres, r.joursLibres, r.stationsParSoir, r.stationsParJourWeekend, r.extras]);
 
 function ordrePremierPassage(stations, ordre) {
   const rang = m => ordre.includes(m) ? ordre.indexOf(m) : ordre.length;
@@ -44,19 +57,25 @@ function ordrePremierPassage(stations, ordre) {
 export function planifier({ aujourdhui, stations, tentatives, affectations, reglages, figer }) {
   const connues = new Set(stations.map(s => s.id));
   const dernier = new Map(); // id -> { date, note }
+  const dernierReel = new Map(); // id -> date de la dernière note saisie ici (hors import)
   const premiers = new Map(); // id -> date du premier essai
   for (const t of [...tentatives].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)) {
     if (!connues.has(t.stationId)) continue;
     dernier.set(t.stationId, { date: t.date, note: t.note });
+    if (!t.importee) dernierReel.set(t.stationId, t.date);
     if (!premiers.has(t.stationId)) premiers.set(t.stationId, t.date);
   }
   const triees = [...affectations].filter(a => connues.has(a.stationId))
     .sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre);
   const fait = a => dernier.get(a.stationId)?.date >= a.date;
-  const duJour = triees.filter(a => a.date === aujourdhui);
-  const gele = figer && duJour.length > 0;
+  // Une station seulement importée n'est pas « faite aujourd'hui » : elle ne reste pas dans la liste du jour
+  const importeeSeule = a => fait(a) && !(dernierReel.get(a.stationId) >= a.date);
+  const toutDuJour = triees.filter(a => a.date === aujourdhui);
+  const duJour = toutDuJour.filter(a => !importeeSeule(a));
+  const gele = figer && duJour.length > 0 && duJour.length === toutDuJour.length;
+  const faitReel = a => dernierReel.get(a.stationId) >= a.date;
   // Sans gel, on conserve seulement ce qui a déjà été fait aujourd'hui
-  const gardees = (gele ? duJour : duJour.filter(fait).slice(0, capacite(aujourdhui, reglages)))
+  const gardees = (gele ? duJour : duJour.filter(faitReel).slice(0, capacite(aujourdhui, reglages)))
     .map(a => a.stationId);
 
   const jamais = new Set(stations.filter(s => !dernier.has(s.id)).map(s => s.id));

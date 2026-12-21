@@ -31,16 +31,17 @@ function confettis() {
 
 // Appelée après une note saisie : chaque objectif n'est fêté qu'une fois
 export async function feter(stationId) {
-  const [stations, tentatives, affectations, memoire] = await Promise.all(
-    [tout('stations'), tout('tentatives'), tout('affectations'), lire('reglages', 'fetes')]);
+  const [stations, tentatives, affectations, memoire, reglages] = await Promise.all(
+    [tout('stations'), tout('tentatives'), tout('affectations'), lire('reglages', 'fetes'), lire('reglages', 'principal')]);
   const deja = new Set(memoire?.cles);
   const auj = jour();
   const lundi = plus(auj, -((new Date(auj).getUTCDay() + 6) % 7));
   const dimanche = plus(lundi, 6);
   const gagnes = [];
-  if (atteint(affectations.filter(a => a.date === auj), tentatives))
+  const extras = (a, b) => Object.entries(reglages.extras || {}).reduce((n, [d, k]) => n + (d >= a && d <= b ? k : 0), 0);
+  if (atteint(affectations.filter(a => a.date === auj), tentatives, undefined, extras(auj, auj)))
     gagnes.push([`jour:${auj}`, 'Objectif du jour atteint']);
-  if (atteint(affectations.filter(a => a.date >= lundi && a.date <= dimanche), tentatives, dimanche))
+  if (atteint(affectations.filter(a => a.date >= lundi && a.date <= dimanche), tentatives, dimanche, extras(lundi, dimanche)))
     gagnes.push([`semaine:${lundi}`, 'Objectif de la semaine atteint']);
   const faites = new Set(tentatives.map(t => t.stationId));
   for (const m of stations.find(s => s.id === stationId)?.matieres || [])

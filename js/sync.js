@@ -44,6 +44,12 @@ async function synchroniserTable(t, base) {
   const serveur = (await lireTable(t.nom, t.ordre)).map(r => t.versLigne(t.versLocal(r)));
   let locaux = await tout(t.nom);
   if (t.nom === 'reglages') locaux = locaux.filter(o => PARTAGES.includes(o.cle));
+  // Première connexion de cet appareil : si le serveur a des données, elles remplacent celles de l'appareil
+  if (!base && serveur.length) {
+    const aRemplacer = t.nom === 'reglages' ? new Set(serveur.map(r => r.cle)) : null;
+    for (const o of locaux) if (!aRemplacer || aRemplacer.has(o.cle)) await supprimer(t.nom, t.cleLocale(o));
+    locaux = aRemplacer ? locaux.filter(o => !aRemplacer.has(o.cle)) : [];
+  }
   if (t.nom === 'tentatives') {
     for (const o of locaux) if (!o.uid) { o.uid = crypto.randomUUID(); await enregistrer(t.nom, o); }
     // Notes importées en double sur deux appareils : on garde celle du serveur
@@ -53,11 +59,6 @@ async function synchroniserTable(t, base) {
       await supprimer(t.nom, o.id);
       locaux.splice(locaux.indexOf(o), 1);
     }
-  }
-  // Premier contact : le planning du serveur remplace celui de l'appareil
-  if (t.nom === 'affectations' && !base && serveur.length) {
-    for (const o of locaux) await supprimer(t.nom, t.cleLocale(o));
-    locaux = [];
   }
   const parCle = new Map(locaux.map(o => [t.cle(t.versLigne(o)), o]));
   const r = fusionner(new Map([...parCle].map(([k, o]) => [k, t.versLigne(o)])),

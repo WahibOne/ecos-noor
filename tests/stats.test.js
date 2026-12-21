@@ -8,14 +8,21 @@ test('recherche sans accents', () => assert.equal(normaliser('Œdème à l’hô
 test('places : meilleure note par station', () => assert.equal(
   places([t('a', 'x', 8), t('a', 'x', 19), t('b', 'x', 18), t('c', 'x', 15), t('d', 'x', 10)], 7000), 6991));
 test('série : le week-end libre ne casse pas', () => {
-  const r = { weekendsLibres: [], stationsParSoir: 4, stationsParJourWeekend: 12 };
+  const r = { joursLibres: ['2027-01-30', '2027-01-31'], stationsParSoir: 4, stationsParJourWeekend: 12 };
   const jours = ['2027-01-29', '2027-02-01'];
   const affectations = jours.map(date => ({ date, stationId: date }));
   assert.equal(serie('2027-02-01', affectations, jours.map(d => t(d, d)), r), 2);
   assert.equal(serie('2027-02-02', affectations, jours.map(d => t(d, d)), r), 2);
 });
 
-import { xp, niveauXp, badges } from '../js/stats.js';
+import { xp, niveauXp, badges, atteint } from '../js/stats.js';
+test('objectif : une station supplémentaire est facultative', () => {
+  const prevues = ['a', 'b', 'c'].map(stationId => ({ date: '2027-01-04', stationId }));
+  const faites = ['a', 'b'].map(x => t(x, '2027-01-04'));
+  assert.equal(atteint(prevues, faites), false);
+  assert.equal(atteint(prevues, faites, undefined, 1), true);
+  assert.equal(atteint(prevues.slice(0, 1), [], undefined, 1), false);
+});
 test('xp, niveaux et badges', () => {
   assert.equal(xp([t('a', 'x', 14), t('a', 'x', 16), t('b', 'x', 10)]), 100);
   assert.deepEqual(niveauXp(0), { n: 1, pct: 0, reste: 60 });

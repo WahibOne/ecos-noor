@@ -1,10 +1,9 @@
-// Vue par semaine, ordre des matières, week-end libre
-import { plus, capacite, samediLibre } from './planning.js';
+// Vue par semaine, ordre des matières, jours libres
+import { plus, capacite } from './planning.js';
 import { lire, enregistrer } from './db.js';
 import { jour } from './seed.js';
 
 let mois, choisi, sens = 0, ouvert = false;
-const court = d => new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const moisPlus = (m, n) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
 
 export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stations, parId }, { echapper, dateLongue, liste }) {
@@ -23,9 +22,7 @@ export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stat
   }
   const titre = new Date(`${mois}-15`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
   const l = duJour(choisi).map(a => parId.get(a.stationId));
-  const j = new Date(choisi).getUTCDay();
-  const samedi = j === 0 ? plus(choisi, -1) : j === 6 ? choisi : null;
-  const libre = samedi && samediLibre(samedi.slice(0, 7), r.weekendsLibres);
+  const estLibre = (r.joursLibres || []).includes(choisi);
   const anim = sens > 0 ? 'droite' : sens < 0 ? 'gauche' : '';
   sens = 0;
   const choisies = r.ordreMatieres;
@@ -41,8 +38,8 @@ export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stat
       <div class="barre"><button data-mois="-1" aria-label="Mois précédent"${mois <= min ? ' disabled' : ''}>‹</button><strong>${titre}</strong><button data-mois="1" aria-label="Mois suivant"${mois >= max ? ' disabled' : ''}>›</button></div>
       <div class="jours ${anim}">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<b>${x}</b>`).join('')}${cases}</div>
       <button data-mois="0">Revenir à aujourd’hui</button></section>
-    <h2>${dateLongue(choisi)}</h2>${l.length ? liste(l) : `<p class="doux">${choisi === r.dateEcos ? 'Jour des ECOS 🎓' : capacite(choisi, r) === 0 ? 'Week-end libre 🌴' : 'Aucune station ce jour.'}</p>`}
-    ${samedi && samedi >= aujourdhui && libre >= aujourdhui && libre !== samedi && samedi < r.dateEcos ? `<p><button data-libre="${samedi}">Rendre ce week-end libre</button></p><p class="doux">Remplace celui du ${court(libre)}.</p>` : ''}
+    <h2>${dateLongue(choisi)}</h2>${l.length ? liste(l) : `<p class="doux">${choisi === r.dateEcos ? 'Jour des ECOS 🎓' : capacite(choisi, r) === 0 ? 'Jour libre 🌴' : 'Aucune station ce jour.'}</p>`}
+    ${choisi >= aujourdhui && choisi < r.dateEcos ? `<p><button data-libre="${choisi}">${estLibre ? 'Reprendre ce jour' : 'Rendre ce jour libre'}</button></p>` : ''}
     <details id="matieres"${ouvert ? ' open' : ''}><summary>Matières et ordre</summary>
       <p class="doux">Les matières cochées passent en premier, dans cet ordre.</p>
       <ul id="ordre">${choisies.map(ligne).join('')}${autres.map(m => ligne(m)).join('')}</ul></details>
@@ -70,7 +67,11 @@ export function brancherSemaine(vue, rafraichir) {
     const { mois: saut, jour: date, pas, libre } = b.dataset;
     if (saut) { sens = +saut; if (sens) mois = moisPlus(mois, sens); else { choisi = jour(); mois = choisi.slice(0, 7); } rafraichir(); }
     if (date) { choisi = date; rafraichir(); }
-    if (libre) modifier(r => r.weekendsLibres = [...r.weekendsLibres.filter(d => !d.startsWith(libre.slice(0, 7))), libre]);
+    if (libre) modifier(r => {
+      const jours = new Set(r.joursLibres);
+      if (!jours.delete(libre)) jours.add(libre);
+      r.joursLibres = [...jours].sort();
+    });
     if (pas) {
       const liste = ordreAffiche(), i = liste.indexOf(b.closest('li').dataset.m);
       [liste[i], liste[i + +pas]] = [liste[i + +pas], liste[i]];

@@ -6,7 +6,8 @@ export const REGLAGES_DEFAUT = {
   dateEcos: '2027-05-19',
   rangDepart: 7000,
   ordreMatieres: ['Cardiologie', 'Pneumologie', 'Neurologie', 'Pédiatrie', 'Gynécologie', 'Psychiatrie'],
-  weekendsLibres: [], // dates des samedis non travaillés
+  joursLibres: [], // dates des jours sans station
+  extras: {}, // date -> nombre de stations supplémentaires ce jour-là
   stationsParSoir: 4,
   stationsParJourWeekend: 12
 };
