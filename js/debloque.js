@@ -24,7 +24,7 @@ export function ecranDebloque(rang, depart) {
   const tout = analyser(rang, depart);
   const nouvelles = tout.filter(s => s.nouvelle).sort((a, b) => b.max - a.max);
   const deja = tout.filter(s => s.max >= depart).sort((a, b) => b.neuves - a.neuves || a.nom.localeCompare(b.nom, 'fr'));
-  const aVenir = tout.filter(s => s.max > 0 && s.max < rang).sort((a, b) => b.max - a.max).slice(0, 10);
+  const aVenir = tout.filter(s => s.max > 0 && s.max < rang).sort((a, b) => b.max - a.max);
   return `<p class="doux">Avec ton rang virtuel de <b>${fr(rang)}</b> (départ ${fr(depart)}). Touche une spécialité, puis une ville.</p>
     <h2>Nouvelles spécialités débloquées (${nouvelles.length})</h2>
     ${nouvelles.map(s => bloc(s, rang, places(s.ouvertes.length))).join('') || '<p class="doux">Pas encore de nouvelle spécialité. Note des stations pour gagner des places.</p>'}
