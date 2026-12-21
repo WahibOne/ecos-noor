@@ -358,3 +358,11 @@ li.station-ajout button#plus:active{scale:.98}
 
 .reglages-demo{display:flex;justify-content:center;padding-top:4px}
 .reglages-demo #demo{width:100%;max-width:340px;font-size:.9rem}
+
+/* Réglages : explication du barème */
+.explication{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:10px}
+.explication li{background:var(--fond);border-radius:12px;padding:10px 12px;line-height:1.45;font-size:.9rem}
+.reglage-bloc h3{margin:16px 0 8px;font-size:1rem}
+.reglage-actions-principales{gap:10px;flex-wrap:wrap}
+.reglage-actions-principales #sauver-bareme{min-height:48px}
+.reglage-actions-principales #defaut-bareme{min-height:48px;background:transparent;color:var(--texte);border:1px solid var(--trait);box-shadow:none}

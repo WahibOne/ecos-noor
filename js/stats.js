@@ -17,9 +17,32 @@ export function meilleuresNotes(tentatives) {
   return meilleures;
 }
 
-export function places(tentatives, rangDepart) {
+// Barème du jeu (modifiable dans Réglages > Niveaux, XP et rang)
+export const BAREME_DEFAUT = Object.freeze({
+  paliers: [{ seuil: 10, gain: 1 }, { seuil: 15, gain: 3 }, { seuil: 18, gain: 5 }], // note > seuil : +gain places
+  xpTentative: 10, // XP à chaque note enregistrée
+  xpParPoint: 1,   // XP par point de note
+  xpPremiere: 15,  // XP en plus la première fois sur une station
+  xpNiveau: 60     // le niveau n commence à xpNiveau × (n − 1)² XP
+});
+const borne = (v, defaut, min, max) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut; };
+// Barème complet et valide à partir des réglages (valeurs manquantes ou absurdes : valeurs par défaut)
+export function baremeDe(reglages) {
+  const b = reglages?.bareme || {}, d = BAREME_DEFAUT;
+  const paliers = Array.isArray(b.paliers) && b.paliers.length
+    ? b.paliers.map(p => ({ seuil: borne(p?.seuil, 0, 0, 20), gain: Math.round(borne(p?.gain, 0, 0, 1000)) })).sort((x, y) => x.seuil - y.seuil)
+    : d.paliers.map(p => ({ ...p }));
+  return { paliers, xpTentative: Math.round(borne(b.xpTentative, d.xpTentative, 0, 1000)),
+    xpParPoint: borne(b.xpParPoint, d.xpParPoint, 0, 100), xpPremiere: Math.round(borne(b.xpPremiere, d.xpPremiere, 0, 1000)),
+    xpNiveau: Math.round(borne(b.xpNiveau, d.xpNiveau, 1, 100000)) };
+}
+// Places gagnées par une note : le dernier palier dépassé (note strictement supérieure au seuil)
+export const gainPlaces = (note, bareme = BAREME_DEFAUT) =>
+  bareme.paliers.reduce((g, p) => note > p.seuil ? p.gain : g, 0);
+
+export function places(tentatives, rangDepart, bareme = BAREME_DEFAUT) {
   const meilleures = meilleuresNotes(tentatives);
-  const gains = [...meilleures.values()].reduce((n, x) => n + (x > 18 ? 5 : x > 15 ? 3 : x > 10 ? 1 : 0), 0);
+  const gains = [...meilleures.values()].reduce((n, x) => n + gainPlaces(x, bareme), 0);
   return Math.max(1, rangDepart - gains);
 }
 
@@ -44,13 +67,20 @@ export function serie(aujourdhui, affectations, tentatives, reglages) {
   return n;
 }
 
-// Gamification : XP = 10 par tentative + la note + 15 à la première fois sur une station
-export function xp(tentatives) {
+// Gamification : XP par note enregistrée + points de la note + bonus la première fois sur une station
+export const gainXp = (note, premiere, bareme = BAREME_DEFAUT) =>
+  bareme.xpTentative + Math.round(note * bareme.xpParPoint) + (premiere ? bareme.xpPremiere : 0);
+export function xp(tentatives, bareme = BAREME_DEFAUT) {
   const vues = new Set();
-  return tentatives.reduce((n, t) => n + 10 + Math.round(t.note) + (vues.has(t.stationId) ? 0 : (vues.add(t.stationId), 15)), 0);
+  return tentatives.reduce((n, t) => {
+    const premiere = !vues.has(t.stationId);
+    vues.add(t.stationId);
+    return n + gainXp(t.note, premiere, bareme);
+  }, 0);
 }
-export function niveauXp(x) {
-  const n = Math.floor(Math.sqrt(x / 60)) + 1, a = 60 * (n - 1) ** 2, b = 60 * n ** 2;
+export const seuilNiveau = (n, bareme = BAREME_DEFAUT) => bareme.xpNiveau * (n - 1) ** 2;
+export function niveauXp(x, bareme = BAREME_DEFAUT) {
+  const n = Math.floor(Math.sqrt(x / bareme.xpNiveau)) + 1, a = seuilNiveau(n, bareme), b = seuilNiveau(n + 1, bareme);
   return { n, pct: Math.round(100 * (x - a) / (b - a)), reste: b - x };
 }
 export const TITRES_NIVEAU = ['Stagiaire', 'Externe', 'Interne', 'Chef de clinique', 'Praticien', 'Professeur'];

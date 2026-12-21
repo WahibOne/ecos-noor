@@ -20,3 +20,21 @@ export function fusionner(local, distant, base) {
   }
   return r;
 }
+
+// Fusion à trois d'un objet de réglages, champ par champ (et en profondeur pour les tables date -> valeur).
+// Deux appareils qui modifient des champs différents ne s'écrasent donc pas ; sur le même champ, le serveur gagne.
+const objet = v => v && typeof v === 'object' && !Array.isArray(v);
+export function fusionnerObjets(local, distant, avant) {
+  const L = canon(local), D = canon(distant), A = canon(avant);
+  if (L === D || A === D) return local;
+  if (A === L) return distant;
+  if (objet(local) && objet(distant)) {
+    const origine = objet(avant) ? avant : {}, r = {};
+    for (const k of new Set([...Object.keys(local), ...Object.keys(distant)])) {
+      const v = fusionnerObjets(local[k], distant[k], origine[k]);
+      if (v !== undefined) r[k] = v;
+    }
+    return r;
+  }
+  return distant;
+}

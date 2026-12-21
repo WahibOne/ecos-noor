@@ -2,7 +2,7 @@ import { planifier, signature, migrerJoursLibres, capacite } from './planning.js
 import { supprimerDemo, ouvrir, tout, lire, enregistrer, supprimer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
-import { places, serie, xp, niveauXp, titreNiveau, couleurMatiere } from './stats.js';
+import { places, serie, xp, niveauXp, titreNiveau, couleurMatiere, baremeDe, gainXp, seuilNiveau, TITRES_NIVEAU } from './stats.js';
 import { ecranProgression, brancherProgression, feter } from './progression.js';
 import { brancherExport, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
@@ -85,6 +85,45 @@ async function donnees() {
   stations.forEach(s => { s.note = notes.get(s.id); s.faite = duJour.has(s.id); });
   affectations.sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre);
   return { plan, tentatives, stations, affectations, reglages, parId: new Map(stations.map(s => [s.id, s])) };
+}
+
+// Réglages > Niveaux, XP et rang : explication toujours à jour avec le barème, et champs pour le modifier
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+function blocBareme(r) {
+  const b = baremeDe(r), rang = Number(r.rangDepart) || 0;
+  const fr = n => Number(n).toLocaleString('fr-FR');
+  const phrasePaliers = [...b.paliers].reverse().map(p => `plus de ${fr(p.seuil)}/20 : +${pluriel(p.gain, 'place')}`).join(' · ') + ' · sinon : aucune place';
+  const note = 14, ex = gainXp(note, true, b);
+  const niveaux = [2, 3, 4].map(n => `niveau ${n} à ${fr(seuilNiveau(n, b))} XP`).join(', ');
+  const titres = TITRES_NIVEAU.map((t, i) => `${t} (${i === 5 ? 'à partir du niveau 16' : `niveaux ${3 * i + 1} à ${3 * i + 3}`})`).join(', ');
+  const champ = (id, nom, val, min, max, pas = 1) =>
+    `<label>${nom}<input type="number" id="${id}" min="${min}" max="${max}" step="${pas}" inputmode="decimal" value="${val}"></label>`;
+  return `<section class="reglage-bloc" aria-labelledby="titre-bareme">
+      <div class="reglage-bloc-entete">
+        <h2 id="titre-bareme">Niveaux, XP et rang</h2>
+        <p class="doux">Comment le jeu calcule ta progression, et comment l’ajuster.</p>
+      </div>
+      <ul class="explication">
+        <li><b>Rang virtuel.</b> Tu pars de ${fr(rang)}. Pour chaque station, seule ta meilleure note compte : ${phrasePaliers}. Le rang est ${fr(rang)} moins le total des places gagnées (jamais moins de 1). Améliorer une note ne rapporte que la différence entre deux paliers. C’est un jeu motivant, pas une prévision de ton classement.</li>
+        <li><b>XP.</b> Chaque note enregistrée rapporte ${fr(b.xpTentative)} XP, plus ${fr(b.xpParPoint)} XP par point de note (arrondi), plus ${fr(b.xpPremiere)} XP la première fois que tu fais une station. Exemple : ${note}/20 sur une nouvelle station = ${fr(b.xpTentative)} + ${fr(Math.round(note * b.xpParPoint))} + ${fr(b.xpPremiere)} = ${fr(ex)} XP.</li>
+        <li><b>Niveau.</b> Le niveau n commence à ${fr(b.xpNiveau)} × (n − 1)² XP : ${niveaux}… Le titre change tous les 3 niveaux : ${titres}.</li>
+        <li><b>Série et badges.</b> La série compte les jours de suite où toutes les stations prévues sont faites. Les badges récompensent le nombre de stations, les séries et les notes excellentes ; ils ne sont pas réglables.</li>
+      </ul>
+      <h3>Places gagnées par note</h3>
+      ${b.paliers.map((p, i) => `<div class="reglage-grille">${champ(`bareme-seuil-${i}`, 'Note supérieure à', p.seuil, 0, 20, 0.5)}${champ(`bareme-gain-${i}`, 'Places gagnées', p.gain, 0, 1000)}</div>`).join('')}
+      <div class="reglage-grille">${champ('rangDepart', 'Rang de départ', rang, 1, 100000)}</div>
+      <h3>XP et niveaux</h3>
+      <div class="reglage-grille">
+        ${champ('bareme-xpTentative', 'XP par note enregistrée', b.xpTentative, 0, 1000)}
+        ${champ('bareme-xpParPoint', 'XP par point de note', b.xpParPoint, 0, 100, 0.5)}
+        ${champ('bareme-xpPremiere', 'XP bonus, première fois', b.xpPremiere, 0, 1000)}
+        ${champ('bareme-xpNiveau', 'XP du niveau 2 (base)', b.xpNiveau, 1, 100000)}
+      </div>
+      <div class="reglage-actions-principales">
+        <button type="button" id="sauver-bareme">Enregistrer le barème</button>
+        <button type="button" id="defaut-bareme" class="secondaire">Rétablir les valeurs par défaut</button>
+      </div>
+    </section>`;
 }
 
 const ECRANS = {
@@ -172,6 +211,7 @@ const ECRANS = {
           </div>
         </div>
       </section>
+      ${blocBareme(r)}
       <details id="reglages-avances" class="reglages-avances"${avancesOuvert ? ' open' : ''}>
         <summary>
           <span class="avances-titre">
@@ -201,8 +241,9 @@ async function afficher() {
   const restant = Math.round((new Date(d.reglages.dateEcos) - new Date(jour())) / 864e5);
   document.querySelector('#compte').textContent = restant > 0 ? `ECOS dans ${restant} jours` : '';
   {
-    const x = xp(d.tentatives), nv = niveauXp(x);
-    document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${places(d.tentatives, d.reglages.rangDepart).toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - places(d.tentatives, d.reglages.rangDepart)).toLocaleString('fr-FR')}</small></span>`;
+    const bareme = baremeDe(d.reglages), x = xp(d.tentatives, bareme), nv = niveauXp(x, bareme);
+    const rangActuel = places(d.tentatives, d.reglages.rangDepart, bareme);
+    document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${rangActuel.toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - rangActuel).toLocaleString('fr-FR')}</small></span>`;
   }
   vue.innerHTML = (nom !== 'aujourdhui' ? '' : d.stations.length ? '' : '<p class="alerte">Commencez par <a href="#reglages">importer vos stations</a>.</p>') +
     ECRANS[nom](d);
@@ -358,10 +399,26 @@ function lireChamps(r) {
     r[c] = Math.min(50, Math.max(0, Math.round(Number(valeur(c)) || 0)));
 }
 
+// Lit les champs du barème ; refuse les valeurs incohérentes avec un message clair
+function lireBareme(r) {
+  const erreurSaisie = m => Object.assign(new Error(m), { saisie: true });
+  const n = id => Number(vue.querySelector(`#${id}`).value.replace(',', '.'));
+  const rang = Math.round(n('rangDepart'));
+  if (!(rang >= 1)) throw erreurSaisie('Le rang de départ doit être au moins 1.');
+  const paliers = [0, 1, 2].map(i => ({ seuil: n(`bareme-seuil-${i}`), gain: Math.round(n(`bareme-gain-${i}`)) }));
+  if (paliers.some(p => !(p.seuil >= 0 && p.seuil <= 20) || !(p.gain >= 0))) throw erreurSaisie('Les seuils doivent être entre 0 et 20, et les places gagnées positives.');
+  if (new Set(paliers.map(p => p.seuil)).size < paliers.length) throw erreurSaisie('Deux paliers ne peuvent pas avoir le même seuil.');
+  const xpNiveau = Math.round(n('bareme-xpNiveau'));
+  if (!(xpNiveau >= 1)) throw erreurSaisie('L’XP de base d’un niveau doit être au moins 1.');
+  r.rangDepart = rang;
+  r.bareme = baremeDe({ bareme: { paliers, xpTentative: n('bareme-xpTentative'), xpParPoint: n('bareme-xpParPoint'),
+    xpPremiere: n('bareme-xpPremiere'), xpNiveau } });
+}
+
 vue.addEventListener('click', async e => {
   const btnPlus = e.target.closest('#plus');
   const { id } = e.target;
-  if (!btnPlus && id !== 'sauver') return;
+  if (!btnPlus && !['sauver', 'sauver-bareme', 'defaut-bareme'].includes(id)) return;
   try {
     const r = await lire('reglages', 'principal');
     let message = 'Réglages enregistrés.';
@@ -413,6 +470,12 @@ vue.addEventListener('click', async e => {
       await enregistrer('reglages', { cle: 'planning', jour: auj, signature: signature(r) });
       await afficher();
       return;
+    } else if (id === 'sauver-bareme') {
+      lireBareme(r);
+      message = 'Barème enregistré.';
+    } else if (id === 'defaut-bareme') {
+      delete r.bareme;
+      message = 'Barème par défaut rétabli.';
     } else {
       lireChamps(r);
     }

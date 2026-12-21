@@ -1,6 +1,7 @@
-// Changer le numéro de version à chaque mise en ligne
+// Les fichiers se mettent à jour tout seuls (réseau d'abord) : pas de numéro de version à changer.
+// Ajoute simplement tout nouveau fichier à la liste FICHIERS pour qu'il soit aussi disponible hors ligne.
 const PREFIXE = 'ecos-noor-';
-const CACHE = PREFIXE + 'v19';
+const CACHE = PREFIXE + 'v3d45ec79';
 const FICHIERS = ['./', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/db.js', './js/seed.js', './js/planning.js', './js/export.js', './js/stats.js', './js/stations.js', './js/progression.js', './js/saisie.js', './js/semaine.js', './js/import.js', './js/sync.js', './js/fusion.js', './js/vendor/supabase.js', './js/vendor/jszip.min.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
@@ -12,10 +13,22 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(noms => Promise.all(
     noms.filter(n => n.startsWith(PREFIXE) && n !== CACHE).map(n => caches.delete(n))))
 ));
+// Réseau d'abord : en ligne, on récupère toujours la dernière version des fichiers (et on la garde en cache) ;
+// hors ligne, ou si le réseau met plus de 4 s, on utilise la copie en cache. Aucune version à changer à la main.
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(caches.open(CACHE).then(async c =>
-    await c.match(e.request, { ignoreSearch: true }) ||
-    (e.request.mode === 'navigate' ? await c.match('./index.html') : null) ||
-    fetch(e.request)));
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const reponse = await Promise.race([
+        fetch(e.request, { cache: 'no-cache' }),
+        new Promise((_, ko) => setTimeout(() => ko(new Error('lent')), 4000))
+      ]);
+      if (reponse.ok) cache.put(e.request, reponse.clone());
+      return reponse;
+    } catch {
+      return await cache.match(e.request, { ignoreSearch: true }) ||
+        (e.request.mode === 'navigate' ? await cache.match('./index.html') : null) || Response.error();
+    }
+  })());
 });

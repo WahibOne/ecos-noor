@@ -1,6 +1,6 @@
 // Connexion Google et synchronisation Supabase. L'application reste utilisable hors ligne.
 import { tout, enregistrer, supprimer } from './db.js';
-import { fusionner } from './fusion.js';
+import { fusionner, fusionnerObjets, canon } from './fusion.js';
 
 const client = window.supabase.createClient('https://wvoqenrhhfnlanhchidd.supabase.co',
   'sb_publishable_TNkzVkZgPAdrDJos7-g_9g_sCO2UwTg', { auth: { flowType: 'pkce' } });
@@ -40,6 +40,24 @@ const TABLES = [
     versLigne: o => ({ cle: o.cle, valeur: o }), versLocal: r => r.valeur, cleLocale: o => o.cle }
 ];
 
+// Les réglages se fusionnent champ par champ : deux appareils qui changent des choses différentes ne s'écrasent pas
+async function synchroniserReglages(t, base, locaux, serveur) {
+  const loc = new Map(locaux.map(o => [o.cle, o])), srv = new Map(serveur.map(r => [r.cle, r.valeur]));
+  const nouvelleBase = {}, envoyer = [];
+  let change = false;
+  for (const cle of new Set([...loc.keys(), ...srv.keys()])) {
+    const l = loc.get(cle), d = srv.get(cle);
+    const avant = base?.[cle] ? JSON.parse(base[cle]).valeur : undefined;
+    const fusion = fusionnerObjets(l, d, avant);
+    if (fusion === undefined) continue;
+    if (canon(fusion) !== canon(d)) envoyer.push({ cle, valeur: fusion });
+    if (canon(fusion) !== canon(l)) { await enregistrer(t.nom, fusion); change = true; }
+    nouvelleBase[cle] = canon({ cle, valeur: fusion });
+  }
+  for (const p of paquets(envoyer, 500)) verifier(await client.from(t.nom).upsert(p));
+  return { base: nouvelleBase, change };
+}
+
 async function synchroniserTable(t, base) {
   const serveur = (await lireTable(t.nom, t.ordre)).map(r => t.versLigne(t.versLocal(r)));
   let locaux = await tout(t.nom);
@@ -60,6 +78,7 @@ async function synchroniserTable(t, base) {
       locaux.splice(locaux.indexOf(o), 1);
     }
   }
+  if (t.nom === 'reglages') return synchroniserReglages(t, base, locaux, serveur);
   const parCle = new Map(locaux.map(o => [t.cle(t.versLigne(o)), o]));
   const r = fusionner(new Map([...parCle].map(([k, o]) => [k, t.versLigne(o)])),
     new Map(serveur.map(x => [t.cle(x), x])), base || {});

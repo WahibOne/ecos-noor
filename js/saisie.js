@@ -1,6 +1,7 @@
 // Saisie d'une note : taper la note, toucher la grille, ou retirer la note
 import { ajouter, supprimer, lire, tout } from './db.js';
 import { jour } from './seed.js';
+import { baremeDe, gainXp } from './stats.js';
 
 export function brancherSaisie(vue, rafraichir, apres) {
   const boite = document.querySelector('#saisie');
@@ -10,7 +11,7 @@ export function brancherSaisie(vue, rafraichir, apres) {
   let stationId, derniere;
 
   async function enregistrerNote(valeur) {
-    const note = Math.min(20, Math.max(0, Math.round(valeur * 2) / 2));
+    const note = Math.min(20, Math.max(0, Math.round(valeur * 100) / 100)); // deux décimales, comme DocECOS
     const maintenant = new Date(); // date et heure de l'appareil
     boite.close();
     try {
@@ -23,7 +24,7 @@ export function brancherSaisie(vue, rafraichir, apres) {
       });
       await rafraichir();
       await apres(stationId);
-      const gain = 10 + Math.round(note) + (premiere ? 15 : 0);
+      const gain = gainXp(note, premiere, baremeDe(await lire('reglages', 'principal')));
       navigator.vibrate?.(25);
       info.dataset.mode = 'note';
       info.querySelector('span').textContent = `Note enregistrée : ${String(note).replace('.', ',')}/20 · +${gain} XP`;

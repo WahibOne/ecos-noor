@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliser, places, serie, xp, niveauXp, badges, atteint, meilleuresNotes } from '../js/stats.js';
+import { normaliser, places, serie, xp, niveauXp, badges, atteint, meilleuresNotes, baremeDe, gainPlaces, gainXp, seuilNiveau, BAREME_DEFAUT } from '../js/stats.js';
 
-const t = (stationId, date, note = 12) => ({ stationId, date, note });
+const t = (stationId, date, ...reste) => ({ stationId, date, note: reste.length ? reste[0] : 12 });
 
 test('recherche sans accents', () => assert.equal(normaliser('Œdème à l’hôpital'), "oedeme a l'hopital"));
 test('places : meilleure note par station', () => assert.equal(
@@ -51,4 +51,26 @@ test('meilleuresNotes : garde le maximum par station y compris 0 et ignore null'
   assert.equal(m.get('b'), 0);
   assert.equal(m.has('c'), false);
   assert.equal(m.has('d'), false);
+});
+
+test('barème par défaut : paliers 10 / 15 / 18 → +1 / +3 / +5 (note strictement supérieure)', () => {
+  const g = n => gainPlaces(n, BAREME_DEFAUT);
+  assert.deepEqual([10, 10.01, 15, 15.2, 18, 18.01, 20].map(g), [0, 1, 1, 3, 3, 5, 5]);
+});
+test('la note n’est plus arrondie : 15,2 donne +3 places', () => {
+  assert.equal(places([t('a', '2027-01-01', 15.2)], 7000), 6997);
+});
+test('barème personnalisé : paliers, XP et niveaux', () => {
+  const b = baremeDe({ bareme: { paliers: [{ seuil: 12, gain: 2 }, { seuil: 8, gain: 1 }], xpTentative: 5, xpParPoint: 2, xpPremiere: 0, xpNiveau: 100 } });
+  assert.deepEqual(b.paliers, [{ seuil: 8, gain: 1 }, { seuil: 12, gain: 2 }]); // trié par seuil
+  assert.equal(places([t('a', '2027-01-01', 13), t('b', '2027-01-01', 9)], 100, b), 97);
+  assert.equal(gainXp(14, true, b), 5 + 28);
+  assert.equal(xp([t('a', '2027-01-01', 10), t('a', '2027-01-02', 10)], b), 25 + 25);
+  assert.equal(seuilNiveau(3, b), 400);
+  assert.equal(niveauXp(400, b).n, 3);
+});
+test('barème : valeurs absentes ou absurdes → valeurs par défaut, même résultat qu’avant', () => {
+  assert.deepEqual(baremeDe({}), baremeDe({ bareme: { paliers: 'x', xpNiveau: 'abc' } }));
+  assert.equal(xp([t('a', '2027-01-01', 14)]), 10 + 14 + 15);
+  assert.equal(niveauXp(60).n, 2);
 });

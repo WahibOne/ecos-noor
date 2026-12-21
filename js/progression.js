@@ -1,6 +1,6 @@
 // Avancement, série, places virtuelles, graphique d'évolution, ordre des matières et célébrations
 import { tout, lire, enregistrer } from './db.js';
-import { places, serie, atteint, badges, couleurMatiere, moyennesParMatiere, meilleuresNotes } from './stats.js';
+import { baremeDe, places, serie, atteint, badges, couleurMatiere, moyennesParMatiere, meilleuresNotes } from './stats.js';
 import { plus } from './planning.js';
 import { jour } from './seed.js';
 
@@ -102,14 +102,14 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
     ? `<div class="moyennes-matieres">${moyennes.map(m => `<div class="moyenne-ligne" style="--mc:${m.couleur}"><span>${echapper(m.nom)}</span><div class="moyenne-barre"><i style="width:${Math.round((m.moyenne / 20) * 100)}%"></i></div><b>${m.moyenne.toFixed(1).replace('.', ',')}/20</b></div>`).join('')}</div>`
     : '<p class="doux">Pas encore de moyenne par matière.</p>';
   const sr = serie(jour(), affectations, tentatives, reglages);
-  const rangActuel = places(tentatives, reglages.rangDepart);
+  const rangActuel = places(tentatives, reglages.rangDepart, baremeDe(reglages));
   const gain = Math.max(0, reglages.rangDepart - rangActuel);
   return `<dl><dt>Série de jours</dt><dd>${sr}</dd>
     <dt>Places virtuelles</dt><dd>${rangActuel.toLocaleString('fr-FR')} <small class="gain-places">(+${gain.toLocaleString('fr-FR')})</small></dd></dl>
     <h2>Évolution des notes</h2>${graphiqueNotes(tentatives)}
     <h2>Moyenne par matière</h2>${blocMoyennes}
     <h2>Badges</h2><div class="badges">${badges(tentatives, sr).map(b => `<span class="badge${b.ok ? ' ok' : ''}"><span aria-hidden="true">${b.ico}</span>${b.nom}<small class="doux">${b.ok ? 'Débloqué' : 'À débloquer'}</small></span>`).join('')}</div>
-    <p class="doux"><strong>C'est un jeu, pas une prévision de classement.</strong></p>
+    <p class="doux"><strong>C'est un jeu, pas une prévision de classement.</strong> <a href="#reglages">Comment sont calculés le niveau, l'XP et le rang ?</a></p>
     <h2>Avancement global</h2>${barre('Stations faites', stations)}
     <h2>Par type</h2>${['PS', 'SS', 'PSS'].map(t => barre(t, stations.filter(s => s.type === t))).join('')}
     <h2>Par matière</h2>
