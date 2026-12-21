@@ -8,9 +8,10 @@ import { brancherExport, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
 import { brancherSaisie } from './saisie.js';
 import { brancherSync } from './sync.js';
+import { ecranDebloque } from './debloque.js';
 import { ecranSemaine, brancherSemaine } from './semaine.js';
 
-const TITRES = { aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
+const TITRES = { debloque: 'Débloqué', aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
 let avancesOuvert = false;
@@ -127,6 +128,7 @@ function blocBareme(r) {
 }
 
 const ECRANS = {
+  debloque: d => ecranDebloque(places(d.tentatives, d.reglages.rangDepart, baremeDe(d.reglages)), Number(d.reglages.rangDepart)),
   aujourdhui: d => {
     const auj = jour();
     const l = d.affectations.filter(a => a.date === auj).map(a => d.parId.get(a.stationId)).filter(Boolean);
