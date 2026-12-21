@@ -7,7 +7,7 @@ let mois, choisi, sens = 0, ouvert = false;
 const moisPlus = (m, n) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
 
 export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stations, parId }, { echapper, dateLongue, liste }) {
-  const aujourdhui = jour(), depart = r.dateDepart, min = depart.slice(0, 7), max = r.dateEcos.slice(0, 7);
+  const aujourdhui = jour(), depart = r.dateDepart, min = (depart < aujourdhui ? depart : aujourdhui).slice(0, 7), max = r.dateEcos.slice(0, 7);
   choisi ||= aujourdhui;
   mois ||= choisi.slice(0, 7);
   const duJour = d => affectations.filter(a => a.date === d && parId.has(a.stationId));
@@ -33,17 +33,21 @@ export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stat
     ${i == null ? '' : `<button data-pas="-1" aria-label="Monter ${echapper(m)}"${i ? '' : ' disabled'}>↑</button>
     <button data-pas="1" aria-label="Descendre ${echapper(m)}"${i < choisies.length - 1 ? '' : ' disabled'}>↓</button>`}</li>`;
   const fin = plan.finPremierPassage;
+  const msgVide = choisi === r.dateEcos ? 'Jour des ECOS 🎓'
+    : choisi < depart ? `Le planning démarre le ${dateLongue(depart)} ${depart.slice(0, 4)}.`
+    : capacite(choisi, r) === 0 ? 'Jour libre 🌴'
+    : 'Aucune station ce jour.';
   return `${plan.alerte ? '<p class="alerte" role="alert">Le premier passage dépasse les ECOS. Augmente le nombre de stations par jour.</p>' : ''}
     <section class="calendrier">
       <div class="barre"><button data-mois="-1" aria-label="Mois précédent"${mois <= min ? ' disabled' : ''}>‹</button><strong>${titre}</strong><button data-mois="1" aria-label="Mois suivant"${mois >= max ? ' disabled' : ''}>›</button></div>
       <div class="jours ${anim}">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<b>${x}</b>`).join('')}${cases}</div>
       <button data-mois="0">Revenir à aujourd’hui</button></section>
-    <h2>${dateLongue(choisi)}</h2>${l.length ? liste(l) : `<p class="doux">${choisi === r.dateEcos ? 'Jour des ECOS 🎓' : capacite(choisi, r) === 0 ? 'Jour libre 🌴' : 'Aucune station ce jour.'}</p>`}
-    ${choisi >= aujourdhui && choisi < r.dateEcos ? `<p><button data-libre="${choisi}">${estLibre ? 'Reprendre ce jour' : 'Rendre ce jour libre'}</button></p>` : ''}
+    <h2>${dateLongue(choisi)}</h2>${l.length ? liste(l) : `<p class="doux">${msgVide}</p>`}
+    ${choisi >= aujourdhui && choisi >= depart && choisi < r.dateEcos ? `<p><button data-libre="${choisi}">${estLibre ? 'Reprendre ce jour' : 'Rendre ce jour libre'}</button></p>` : ''}
     <details id="matieres"${ouvert ? ' open' : ''}><summary>Matières et ordre</summary>
       <p class="doux">Les matières cochées passent en premier, dans cet ordre.</p>
       <ul id="ordre">${choisies.map(ligne).join('')}${autres.map(m => ligne(m)).join('')}</ul></details>
-    <p class="doux">Départ le ${dateLongue(depart)}. Fin du premier passage : ${fin ? `${dateLongue(fin)} ${fin.slice(0, 4)}` : 'non calculable'}.</p>`;
+    <p class="doux">Départ le ${dateLongue(depart)} ${depart.slice(0, 4)}. Fin du premier passage : ${fin ? `${dateLongue(fin)} ${fin.slice(0, 4)}` : 'non calculable'}.</p>`;
 }
 
 export function brancherSemaine(vue, rafraichir) {
@@ -72,7 +76,7 @@ export function brancherSemaine(vue, rafraichir) {
       if (!jours.delete(libre)) jours.add(libre);
       r.joursLibres = [...jours].sort();
     });
-    if (pas) {
+    if (pas && b.closest('#ordre')) {
       const liste = ordreAffiche(), i = liste.indexOf(b.closest('li').dataset.m);
       [liste[i], liste[i + +pas]] = [liste[i + +pas], liste[i]];
       modifier(r => r.ordreMatieres = liste);
@@ -87,28 +91,43 @@ export function brancherSemaine(vue, rafraichir) {
   });
 
   // Glisser au doigt ou à la souris, par la poignée
-  let glisse;
+  let glisse = null, listeEl = null, pointerId = null, ordreInitial = null;
   vue.addEventListener('pointerdown', e => {
-    if (!e.target.matches('.poignee')) return;
-    glisse = e.target.closest('li');
-    e.target.setPointerCapture(e.pointerId);
-    // La capture reste sur la liste, qui ne bouge pas pendant le glissement
-    glisse.parentElement.setPointerCapture(e.pointerId);
+    const poignee = e.target.closest('#ordre .poignee');
+    if (!poignee) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    glisse = poignee.closest('li');
+    listeEl = glisse?.parentElement;
+    if (!glisse || !listeEl) return;
+    e.preventDefault();
+    pointerId = e.pointerId;
+    ordreInitial = ordreAffiche().join('\0');
     glisse.classList.add('glisse');
+    try { listeEl.setPointerCapture(pointerId); } catch {}
   });
   vue.addEventListener('pointermove', e => {
-    if (!glisse) return;
-    const cible = document.elementFromPoint(e.clientX, e.clientY)?.closest('#ordre .choisie');
-    if (!cible || cible === glisse) return;
-    const apres = glisse.compareDocumentPosition(cible) & Node.DOCUMENT_POSITION_FOLLOWING;
-    cible[apres ? 'after' : 'before'](glisse);
+    if (!glisse || e.pointerId !== pointerId) return;
+    e.preventDefault();
+    const autres = [...listeEl.querySelectorAll('.choisie')].filter(el => el !== glisse);
+    const apres = autres.find(el => {
+      const rect = el.getBoundingClientRect();
+      return e.clientY < rect.top + rect.height / 2;
+    });
+    if (apres) {
+      if (glisse.nextElementSibling !== apres) listeEl.insertBefore(glisse, apres);
+    } else if (autres.length) {
+      const dernier = autres.at(-1);
+      if (dernier.nextElementSibling !== glisse) dernier.after(glisse);
+    }
   });
-  const lacher = () => {
-    if (!glisse) return;
+  const lacher = e => {
+    if (!glisse || (e.pointerId !== undefined && e.pointerId !== pointerId)) return;
+    const listeCourante = listeEl, init = ordreInitial, pid = pointerId;
     glisse.classList.remove('glisse');
-    glisse = null;
+    try { listeCourante.releasePointerCapture(pid); } catch {}
+    glisse = null; listeEl = null; pointerId = null; ordreInitial = null;
     const liste = ordreAffiche();
-    modifier(r => r.ordreMatieres = liste);
+    if (liste.join('\0') !== init) modifier(r => r.ordreMatieres = liste);
   };
   vue.addEventListener('pointerup', lacher);
   vue.addEventListener('pointercancel', lacher);

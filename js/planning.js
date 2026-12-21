@@ -23,17 +23,19 @@ export function migrerJoursLibres(r, depart, fin) {
   return jours.filter(d => d >= depart);
 }
 
-// Capacité normale du jour : 0 si le jour est libre
+// Capacité normale du jour : 0 avant la date de départ ou si le jour est libre
 export function capaciteBase(date, r) {
+  if (r.dateDepart && date < r.dateDepart) return 0;
   if ((r.joursLibres || []).includes(date)) return 0;
   const j = semaine(date);
   return j !== 0 && j !== 6 ? r.stationsParSoir : r.stationsParJourWeekend;
 }
-// Capacité du jour, avec les stations supplémentaires demandées
-export const capacite = (date, r) => capaciteBase(date, r) + (r.extras?.[date] || 0);
+// Capacité du jour, avec les stations supplémentaires demandées et les stations retirées
+export const capacite = (date, r) =>
+  Math.max(0, capaciteBase(date, r) + (r.extras?.[date] || 0) - (r.retirees?.[date]?.length || 0));
 
 export const signature = r => JSON.stringify(
-  [r.dateEcos, r.ordreMatieres, r.joursLibres, r.stationsParSoir, r.stationsParJourWeekend, r.extras]);
+  [r.dateDepart, r.dateEcos, r.ordreMatieres, r.joursLibres, r.stationsParSoir, r.stationsParJourWeekend, r.extras, r.retirees]);
 
 function ordrePremierPassage(stations, ordre) {
   const rang = m => ordre.includes(m) ? ordre.indexOf(m) : ordre.length;
@@ -65,15 +67,18 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
     if (!t.importee) dernierReel.set(t.stationId, t.date);
     if (!premiers.has(t.stationId)) premiers.set(t.stationId, t.date);
   }
+  const vraiDernier = new Map(dernier);
+  const exclue = (id, d) => (reglages.retirees?.[d] || []).includes(id);
   const triees = [...affectations].filter(a => connues.has(a.stationId))
     .sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre);
   const fait = a => dernier.get(a.stationId)?.date >= a.date;
+  const faitAvant = a => vraiDernier.get(a.stationId)?.date >= a.date;
+  const faitReel = a => dernierReel.get(a.stationId) >= a.date;
   // Une station seulement importée n'est pas « faite aujourd'hui » : elle ne reste pas dans la liste du jour
   const importeeSeule = a => fait(a) && !(dernierReel.get(a.stationId) >= a.date);
   const toutDuJour = triees.filter(a => a.date === aujourdhui);
-  const duJour = toutDuJour.filter(a => !importeeSeule(a));
+  const duJour = toutDuJour.filter(a => !importeeSeule(a) && (!exclue(a.stationId, aujourdhui) || faitReel(a)));
   const gele = figer && duJour.length > 0 && duJour.length === toutDuJour.length;
-  const faitReel = a => dernierReel.get(a.stationId) >= a.date;
   // Sans gel, on conserve seulement ce qui a déjà été fait aujourd'hui
   const gardees = (gele ? duJour : duJour.filter(faitReel).slice(0, capacite(aujourdhui, reglages)))
     .map(a => a.stationId);
@@ -86,12 +91,15 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
   };
   gardees.forEach(id => placer(id, aujourdhui));
 
-  const manquees = [...new Set(triees.filter(a => a.date < aujourdhui && !fait(a)).map(a => a.stationId))]
-    .filter(id => !gardees.includes(id));
-  const nbRetard = manquees.length;
+  const depart = reglages.dateDepart;
+  const manqueesVraies = [...new Set(triees
+    .filter(a => a.date < aujourdhui && (!depart || a.date >= depart) && !faitAvant(a))
+    .map(a => a.stationId))];
+  const nbRetard = manqueesVraies.length;
+  const manquees = manqueesVraies.filter(id => !gardees.includes(id));
   const premier = ordrePremierPassage(stations.filter(s => jamais.has(s.id) && !manquees.includes(s.id)),
     reglages.ordreMatieres);
-  const eligible = (id, d) => jamais.has(id) || ecart(dernier.get(id).date, d) >= 7;
+  const eligible = (id, d) => !exclue(id, d) && (jamais.has(id) || ecart(dernier.get(id).date, d) >= 7);
   const extraire = (file, d) => {
     const i = file.findIndex(id => eligible(id, d));
     return i < 0 ? null : file.splice(i, 1)[0];
@@ -103,7 +111,7 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
       .sort((a, b) => cle(a)[0] - cle(b)[0] || cle(a)[1].localeCompare(cle(b)[1])));
   };
   const choisir = d => {
-    let id = extraire(manquees, d) || premier.shift();
+    let id = extraire(manquees, d) || extraire(premier, d);
     if (!id && !jamais.size) {
       id = extraire(ronde, d);
       if (!id) { completer(); id = extraire(ronde, d); }

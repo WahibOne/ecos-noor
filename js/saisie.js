@@ -7,7 +7,7 @@ export function brancherSaisie(vue, rafraichir, apres) {
   const info = document.querySelector('#info');
   const champNote = boite.querySelector('#note-saisie');
   const btnRetirer = boite.querySelector('#retirer-note');
-  let stationId, derniere, minuteur;
+  let stationId, derniere;
 
   async function enregistrerNote(valeur) {
     const note = Math.min(20, Math.max(0, Math.round(valeur * 2) / 2));
@@ -25,11 +25,12 @@ export function brancherSaisie(vue, rafraichir, apres) {
       await apres(stationId);
       const gain = 10 + Math.round(note) + (premiere ? 15 : 0);
       navigator.vibrate?.(25);
+      info.dataset.mode = 'note';
       info.querySelector('span').textContent = `Note enregistrée : ${String(note).replace('.', ',')}/20 · +${gain} XP`;
       info.querySelector('button').hidden = false;
       info.hidden = false;
-      clearTimeout(minuteur);
-      minuteur = setTimeout(() => info.hidden = true, 8000);
+      clearTimeout(info._timer);
+      info._timer = setTimeout(() => info.hidden = true, 8000);
     } catch (err) {
       console.error(err);
       alert('La note n’a pas pu être enregistrée.');
@@ -79,11 +80,12 @@ export function brancherSaisie(vue, rafraichir, apres) {
         const aRetirer = toutes.filter(t => t.stationId === stationId);
         for (const t of aRetirer) await supprimer('tentatives', t.id);
         await rafraichir();
+        info.dataset.mode = 'note';
         info.querySelector('span').textContent = 'Note retirée : station remise à faire.';
         info.querySelector('button').hidden = true;
         info.hidden = false;
-        clearTimeout(minuteur);
-        minuteur = setTimeout(() => info.hidden = true, 5000);
+        clearTimeout(info._timer);
+        info._timer = setTimeout(() => info.hidden = true, 5000);
       } catch (err) {
         console.error(err);
         alert('Impossible de retirer la note.');
@@ -97,7 +99,9 @@ export function brancherSaisie(vue, rafraichir, apres) {
   });
 
   info.querySelector('button').addEventListener('click', async () => {
+    if (info.dataset.mode !== 'note') return;
     info.hidden = true;
+    clearTimeout(info._timer);
     if (derniere != null) {
       await supprimer('tentatives', derniere);
       derniere = null;

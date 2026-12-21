@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planifier, capacite, plus, migrerJoursLibres } from '../js/planning.js';
+import { planifier, capacite, plus, migrerJoursLibres, signature } from '../js/planning.js';
 
 const R = { dateEcos: '2027-05-19', ordreMatieres: ['B', 'A'], joursLibres: [], stationsParSoir: 4, stationsParJourWeekend: 12 };
 const st = (id, type = 'PS', ...m) => ({ id, titre: id, type, matieres: m.length ? m : ['A'] });
@@ -42,6 +42,7 @@ test('reprises : note, puis ancienneté, 7 jours minimum', () => {
 test('retards en tête, capacité respectée', () => {
   const p = lancer({ stations: nombreux(40), affectations: [{ date: '2027-01-01', stationId: 's030', ordre: 0 }] });
   assert.equal(ids(p, '2027-01-04')[0], 's030');
+  assert.equal(p.retard, 1);
   p.jours.forEach(j => assert.ok(ids(p, j.date).length <= j.capacite));
 });
 test('liste du jour stable, sauf sans gel', () => {
@@ -65,4 +66,40 @@ test('alerte si le premier passage dépasse les ECOS', () => {
   assert.equal(p.alerte, true);
   assert.ok(p.finPremierPassage >= '2027-01-06');
   assert.equal(lancer({ stations: nombreux(8) }).finPremierPassage, '2027-01-05');
+});
+test('retirer une station de la journée réduit la capacité du jour et décale le planning', () => {
+  const r = { ...R, retirees: { '2027-01-04': ['s001'] } };
+  const p = lancer({ stations: nombreux(12), reglages: r });
+  assert.deepEqual(ids(p, '2027-01-04'), ['s000', 's002', 's003']);
+  assert.deepEqual(ids(p, '2027-01-05'), ['s001', 's004', 's005', 's006']);
+  assert.equal(capacite('2027-01-04', r), 3);
+  assert.equal(capacite('2027-01-04', { ...R, retirees: { '2027-01-04': ['a', 'b', 'c', 'd', 'e'] } }), 0);
+  const pGele = lancer({
+    stations: nombreux(12),
+    affectations: ['s000', 's002', 's003'].map((stationId, ordre) => ({ date: '2027-01-04', stationId, ordre })),
+    reglages: r,
+    figer: true
+  });
+  assert.deepEqual(ids(pGele, '2027-01-04'), ['s000', 's002', 's003']);
+  assert.equal(ids(pGele, '2027-01-05')[0], 's001');
+});
+test('dateDepart filtre les retards, stabilise retard avec gel et repousse un départ futur', () => {
+  const stations = nombreux(20);
+  const affectations = [
+    { date: '2027-01-01', stationId: 's010', ordre: 0 },
+    { date: '2027-01-03', stationId: 's011', ordre: 0 },
+    { date: '2027-01-04', stationId: 's011', ordre: 0 },
+    { date: '2027-01-04', stationId: 's000', ordre: 1 }
+  ];
+  const p1 = lancer({ stations, affectations, reglages: { ...R, dateDepart: '2027-01-02' }, figer: true });
+  assert.equal(p1.retard, 1);
+  const p2 = lancer({ stations, affectations, reglages: { ...R, dateDepart: '2027-01-04' } });
+  assert.equal(p2.retard, 0);
+  const p3 = lancer({ stations, reglages: { ...R, dateDepart: '2027-01-06' } });
+  assert.equal(p3.retard, 0);
+  assert.equal(ids(p3, '2027-01-04').length, 0);
+  assert.equal(ids(p3, '2027-01-05').length, 0);
+  assert.equal(ids(p3, '2027-01-06').length, 4);
+  assert.notEqual(signature({ ...R, dateDepart: '2027-01-02' }), signature({ ...R, dateDepart: '2027-01-04' }));
+  assert.notEqual(signature(R), signature({ ...R, retirees: { '2027-01-04': ['s000'] } }));
 });

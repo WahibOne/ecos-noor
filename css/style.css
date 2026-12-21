@@ -239,3 +239,35 @@ label[style*="--mc"] progress::-moz-progress-bar{background:var(--mc)}
 .moyenne-barre{height:10px;border-radius:9px;background:var(--lave);overflow:hidden}
 .moyenne-barre i{display:block;height:100%;border-radius:9px;background:var(--mc,var(--p))}
 .moyenne-ligne b{text-align:right;font-variant-numeric:tabular-nums}
+
+/* === Ajouts v3 === */
+/* Ordre des matières glissable dans Progression */
+.consigne-ordre{grid-column:1/-1;margin:0 0 10px}
+#ordre-progression{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+#ordre-progression li.matiere-ordre{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0;border-radius:16px;border:1px solid var(--trait);background:var(--carte);box-shadow:var(--ombre);transition:box-shadow .15s,border-color .15s,transform .15s,opacity .15s}
+#ordre-progression li.matiere-ordre .poignee,#ordre .poignee{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#ordre-progression li.matiere-ordre .poignee{font-size:1.35rem;line-height:1;padding:8px;margin:-4px 0 -4px -4px;color:var(--doux);flex:none}
+#ordre-progression li.matiere-ordre .poignee:active{cursor:grabbing;color:var(--p)}
+.rang-matiere{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:.78rem;font-weight:800;background:color-mix(in srgb,var(--mc,var(--p)) 16%,transparent);color:var(--mc,var(--p));font-variant-numeric:tabular-nums}
+.matiere-corps{flex:1;min-width:0}
+.matiere-titre{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-weight:700;font-size:.92rem;margin-bottom:5px}
+.matiere-titre>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.matiere-titre small{margin:0;flex:none;font-weight:500;font-size:.78rem}
+#ordre-progression progress{margin:0;height:9px}
+#ordre-progression progress::-webkit-progress-value{background:var(--mc,var(--p))}
+#ordre-progression progress::-moz-progress-bar{background:var(--mc,var(--p))}
+.matiere-fleches{display:flex;gap:4px;flex:none}
+.matiere-fleches button{min-height:36px;min-width:34px;padding:0;font-size:.95rem;border-radius:10px}
+#ordre-progression.en-glissement li{transition:none}
+#ordre-progression li.glisse{opacity:.92;border-color:var(--p);box-shadow:0 12px 28px -8px #2a1f6b55;transform:scale(1.015);z-index:2;background:color-mix(in srgb,var(--p) 6%,var(--carte))}
+
+/* Bouton Retirer une station de la journée + Rétablir */
+.actions-carte{display:flex;align-items:center;gap:6px;margin-left:auto;position:relative;z-index:1}
+.actions-carte button{margin-left:0}
+button.retirer-jour{min-height:44px;padding:0 12px;font-size:.85rem;background:color-mix(in srgb,var(--doux) 14%,var(--carte));color:var(--doux)}
+@media(hover:hover){button.retirer-jour:hover{background:color-mix(in srgb,var(--moyen) 18%,var(--carte));color:var(--texte)}}
+.info-retirees{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 12px}
+button.lien-btn{min-height:34px;padding:0 12px;font-size:.84rem;background:var(--lave);color:var(--p);border-radius:99px}
+
+/* Note sous la date de départ */
+.note-reglage{margin:-6px 0 14px}

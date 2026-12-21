@@ -1,9 +1,9 @@
 import { planifier, signature, migrerJoursLibres } from './planning.js';
-import { supprimerDemo, ouvrir, tout, lire, enregistrer, remplacerPlanning } from './db.js';
+import { supprimerDemo, ouvrir, tout, lire, enregistrer, supprimer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
 import { places, serie, xp, niveauXp, titreNiveau, couleurMatiere } from './stats.js';
-import { ecranProgression, feter } from './progression.js';
+import { ecranProgression, brancherProgression, feter } from './progression.js';
 import { brancherExport, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
 import { brancherSaisie } from './saisie.js';
@@ -36,16 +36,21 @@ const puce = (couleur, texte) => `<span class="puce" style="--c:var(--${couleur}
 // Les identifiants importés depuis DocECOS sont ceux des stations du site
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-function carte(s, saisir) {
+function carte(s, saisir, retirable = false) {
   const [cle, nom] = NIVEAUX[niveau(s.note)];
   const titre = UUID.test(s.id)
     ? `<a class="lien" href="https://app.docecos.fr/stations/${s.id}" target="_blank" rel="noopener"><strong>${echapper(s.titre)}</strong></a><span class="ouvrir" aria-hidden="true">↗</span>`
     : `<strong>${echapper(s.titre)}</strong>`;
+  const btnRetirer = retirable && !s.faite
+    ? `<button type="button" class="retirer-jour" data-id="${echapper(s.id)}" aria-label="Retirer ${echapper(s.titre)} de la journée">Retirer</button>`
+    : '';
+  const btnAction = saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Mes notes' : 'Noter'}</button>` : '';
+  const boutons = btnRetirer && btnAction ? `<div class="actions-carte">${btnRetirer}${btnAction}</div>` : (btnRetirer || btnAction);
   return `<li class="station${s.faite ? ' faite' : ''}" style="--c:var(--${cle})">${titre}
     <span class="doux">${echapper(s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`).join(', '))}</span>
-    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Mes notes' : 'Noter'}</button>` : ''}</div></li>`;
+    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${boutons}</div></li>`;
 }
-const liste = (l, saisir) => l.length ? `<ul>${l.map(s => carte(s, saisir)).join('')}</ul>` : '<p class="doux">Aucune station ici.</p>';
+const liste = (l, saisir, retirable) => l.length ? `<ul>${l.map(s => carte(s, saisir, retirable)).join('')}</ul>` : '<p class="doux">Aucune station ici.</p>';
 
 async function actualiser() {
   const aujourdhui = jour();
@@ -60,9 +65,9 @@ async function actualiser() {
 
 async function donnees() {
   const p = await lire('reglages', 'principal');
-  if (!p.dateDepart || !p.joursLibres || !p.extras) {
+  if (!p.dateDepart || !p.joursLibres || !p.extras || !p.retirees) {
     const dateDepart = p.dateDepart || jour();
-    await enregistrer('reglages', { ...p, dateDepart, extras: p.extras || {},
+    await enregistrer('reglages', { ...p, dateDepart, extras: p.extras || {}, retirees: p.retirees || {},
       joursLibres: p.joursLibres || migrerJoursLibres(p, dateDepart, p.dateEcos) });
   }
   const plan = await actualiser();
@@ -79,22 +84,37 @@ async function donnees() {
 
 const ECRANS = {
   aujourdhui: d => {
-    const l = d.affectations.filter(a => a.date === jour()).map(a => d.parId.get(a.stationId)).filter(Boolean);
+    const auj = jour();
+    const l = d.affectations.filter(a => a.date === auj).map(a => d.parId.get(a.stationId)).filter(Boolean);
     const n = l.filter(s => s.faite).length;
-    const sr = serie(jour(), d.affectations, d.tentatives, d.reglages);
+    const sr = serie(auj, d.affectations, d.tentatives, d.reglages);
     const jauge = l.length ? `<div class="jauge"><div class="anneau" style="--v:${Math.round(100 * n / l.length)}"><span>${n}/${l.length}</span></div><div><b>${n === l.length ? 'Journée terminée, bravo ! 🎉' : n ? 'Continue comme ça 💪' : 'C’est parti ✨'}</b><small>${sr ? `🔥 ${sr} jour${sr > 1 ? 's' : ''} de suite` : 'Termine ta journée pour lancer ta série'}</small></div></div>` : '';
     const alerteRetard = d.plan.retard > 0 ? `<p class="alerte retard">⏳ ${d.plan.retard} station${d.plan.retard > 1 ? 's' : ''} en retard — le planning a été décalé.</p>` : '';
-    return `<h2>${dateLongue(jour())}</h2>` + alerteRetard + (d.plan.jours[0]?.capacite === 0 ? '<p>Journée libre 🌴</p>' : jauge + liste(l, 'saisir')) +
-      (d.stations.length ? `<p><button id="plus">${d.plan.jours[0]?.capacite === 0 ? 'Faire une station quand même' : '+ Une station supplémentaire'}</button></p>` : '');
+    const avantDepart = d.reglages.dateDepart > auj;
+    const nbRetirees = d.reglages.retirees?.[auj]?.length || 0;
+    const blocListe = avantDepart && !l.length
+      ? `<p class="doux">Le planning démarre le ${dateComplete(d.reglages.dateDepart)}.</p>`
+      : !l.length && nbRetirees > 0
+        ? '<p class="doux">Toutes les stations de la journée ont été retirées et décalées.</p>'
+        : d.plan.jours[0]?.capacite === 0
+          ? '<p>Journée libre 🌴</p>'
+          : jauge + liste(l, 'saisir', true);
+    const lienRetablir = nbRetirees > 0
+      ? `<p class="doux info-retirees">${nbRetirees} station${nbRetirees > 1 ? 's' : ''} retirée${nbRetirees > 1 ? 's' : ''} aujourd’hui. <button type="button" id="retablir-retirees" class="lien-btn">Rétablir</button></p>`
+      : '';
+    return `<h2>${dateLongue(auj)}</h2>` + alerteRetard + blocListe + lienRetablir +
+      (d.stations.length ? `<p><button id="plus">${d.plan.jours[0]?.capacite === 0 && !nbRetirees && !avantDepart ? 'Faire une station quand même' : '+ Une station supplémentaire'}</button></p>` : '');
   },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
   stations: d => ecranStations(d, { echapper, liste }),
   progression: d => ecranProgression(d, { echapper }),
-  reglages: ({ reglages: r }) => {
+  reglages: ({ reglages: r, plan }) => {
     const auj = jour();
     const nombre = (id, nom) => `<label>${nom}<input type="number" id="${id}" min="0" max="50" value="${r[id]}"></label>`;
     const libres = (r.joursLibres || []).filter(d => d >= auj).sort();
-    return `<label>Date des ECOS<input type="date" id="dateEcos" value="${r.dateEcos}"></label>` +
+    return `<label>Date de départ<input type="date" id="dateDepart" max="${r.dateEcos}" value="${r.dateDepart || auj}"></label>` +
+      `<p class="doux note-reglage">Les stations prévues avant cette date ne sont plus comptées en retard (${plan.retard} en retard actuellement).</p>` +
+      `<label>Date des ECOS<input type="date" id="dateEcos" min="${r.dateDepart || ''}" value="${r.dateEcos}"></label>` +
       nombre('stationsParSoir', 'Stations par soir') + nombre('stationsParJourWeekend', 'Stations par jour de week-end') +
       `<h2>Jours libres</h2><p class="doux">Aucune station n’est prévue ces jours-là, et ta série n’est pas coupée.</p>
       <label>Ajouter un jour libre<input type="date" id="nouveauLibre" min="${auj}" max="${r.dateEcos}"></label>
@@ -147,6 +167,7 @@ ouvrir().then(() => {
   brancherExport(vue, afficher);
   brancherStations(vue, () => afficher().catch(erreur));
   brancherSemaine(vue, () => afficher().catch(erreur));
+  brancherProgression(vue, () => afficher().catch(erreur));
   document.addEventListener('visibilitychange', () => document.hidden || location.hash === '#reglages' || document.querySelector('dialog[open]') || afficher().catch(erreur));
   return afficher().then(() => { brancherSync(afficher).catch(console.error); });
 }).catch(erreur);
@@ -188,10 +209,81 @@ vue.addEventListener('click', async e => {
   }
 });
 
+// Retirer une station de la journée (décale le planning) + annulation
+const info = document.querySelector('#info');
+let dernierRetrait = null;
+
+vue.addEventListener('click', async e => {
+  const btnRet = e.target.closest('.retirer-jour');
+  if (btnRet) {
+    const stationId = btnRet.dataset.id;
+    const auj = jour();
+    try {
+      const [r, affs] = await Promise.all([lire('reglages', 'principal'), tout('affectations')]);
+      const snapshot = affs.filter(a => a.date === auj);
+      if (!snapshot.some(a => a.stationId === stationId)) return;
+      const retirees = { ...(r.retirees || {}) };
+      retirees[auj] = [...new Set([...(retirees[auj] || []), stationId])];
+      r.retirees = retirees;
+      dernierRetrait = { date: auj, stationId, snapshot };
+      await supprimer('affectations', [auj, stationId]);
+      await enregistrer('reglages', r);
+      await enregistrer('reglages', { cle: 'planning', jour: auj, signature: signature(r) });
+      await afficher();
+      info.dataset.mode = 'retrait';
+      info.querySelector('span').textContent = 'Station retirée de la journée : planning décalé.';
+      info.querySelector('button').hidden = false;
+      info.hidden = false;
+      clearTimeout(info._timer);
+      info._timer = setTimeout(() => { info.hidden = true; dernierRetrait = null; }, 8000);
+    } catch (err) { erreur(err); }
+    return;
+  }
+  if (e.target.id === 'retablir-retirees') {
+    const auj = jour();
+    try {
+      const r = await lire('reglages', 'principal');
+      if (r.retirees?.[auj]) {
+        const retirees = { ...r.retirees };
+        delete retirees[auj];
+        r.retirees = retirees;
+        await enregistrer('reglages', r);
+        await afficher();
+      }
+    } catch (err) { erreur(err); }
+  }
+});
+
+info.querySelector('button').addEventListener('click', async () => {
+  if (info.dataset.mode !== 'retrait' || !dernierRetrait) return;
+  const { date, stationId, snapshot } = dernierRetrait;
+  dernierRetrait = null;
+  info.hidden = true;
+  clearTimeout(info._timer);
+  try {
+    const r = await lire('reglages', 'principal');
+    const retirees = { ...(r.retirees || {}) };
+    const reste = (retirees[date] || []).filter(x => x !== stationId);
+    if (reste.length) retirees[date] = reste;
+    else delete retirees[date];
+    r.retirees = retirees;
+    for (const a of snapshot) await enregistrer('affectations', a);
+    await enregistrer('reglages', r);
+    await enregistrer('reglages', { cle: 'planning', jour: date, signature: signature(r) });
+    await afficher();
+  } catch (err) { erreur(err); }
+});
+
 // Lit les champs de l'écran Réglages dans l'objet des réglages
 function lireChamps(r) {
   const valeur = id => vue.querySelector(`#${id}`).value;
-  r.dateEcos = valeur('dateEcos') || r.dateEcos;
+  const dep = valeur('dateDepart') || r.dateDepart;
+  const ecos = valeur('dateEcos') || r.dateEcos;
+  if (dep && ecos && dep > ecos) {
+    throw Object.assign(new Error('La date de départ doit être antérieure ou égale à la date des ECOS.'), { saisie: true });
+  }
+  r.dateDepart = dep;
+  r.dateEcos = ecos;
   for (const c of ['stationsParSoir', 'stationsParJourWeekend'])
     r[c] = Math.min(50, Math.max(0, Math.round(Number(valeur(c)) || 0)));
 }
@@ -220,7 +312,15 @@ vue.addEventListener('click', async e => {
     await enregistrer('reglages', r);
     await afficher();
     if (message) vue.insertAdjacentHTML('afterbegin', `<p role="status">${message}</p>`);
-  } catch (err) { erreur(err); }
+  } catch (err) {
+    if (err.saisie) {
+      vue.querySelector('.alerte-saisie')?.remove();
+      vue.insertAdjacentHTML('afterbegin', `<p class="alerte alerte-saisie" role="alert">${echapper(err.message)}</p>`);
+      scrollTo(0, 0);
+      return;
+    }
+    erreur(err);
+  }
 });
 
 vue.addEventListener('click', e => {

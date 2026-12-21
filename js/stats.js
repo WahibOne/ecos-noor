@@ -18,11 +18,16 @@ export const atteint = (prevues, tentatives, jusqua, extras = 0) => prevues.leng
   prevues.filter(a => !tentatives.some(t => !t.importee && t.stationId === a.stationId && t.date >= a.date && t.date <= (jusqua || a.date))).length <= extras;
 
 export function serie(aujourdhui, affectations, tentatives, reglages) {
-  const debut = affectations.reduce((m, a) => a.date < m ? a.date : m, aujourdhui);
+  const depart = reglages.dateDepart;
+  const filtrees = depart ? affectations.filter(a => a.date >= depart) : affectations;
+  const debut = filtrees.reduce((m, a) => a.date < m ? a.date : m, aujourdhui);
   let n = 0;
   for (let d = aujourdhui; d >= debut; d = plus(d, -1)) {
-    if (!capaciteBase(d, reglages)) continue; // jour libre : ni compté, ni cassé
-    if (atteint(affectations.filter(a => a.date === d), tentatives, undefined, reglages.extras?.[d] || 0)) n++;
+    const prevues = filtrees.filter(a => a.date === d);
+    const retirees = reglages.retirees?.[d]?.length || 0;
+    if (!capaciteBase(d, reglages) || (!prevues.length && retirees > 0)) continue; // jour libre ou journée retirée : ni compté, ni cassé
+    const extrasEff = Math.max(0, (reglages.extras?.[d] || 0) - retirees);
+    if (atteint(prevues, tentatives, undefined, extrasEff)) n++;
     else if (d !== aujourdhui) break; // la journée en cours ne casse pas la série
   }
   return n;

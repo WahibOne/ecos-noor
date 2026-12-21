@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliser, places, serie } from '../js/stats.js';
+import { normaliser, places, serie, xp, niveauXp, badges, atteint } from '../js/stats.js';
 
 const t = (stationId, date, note = 12) => ({ stationId, date, note });
 
@@ -14,8 +14,17 @@ test('série : le week-end libre ne casse pas', () => {
   assert.equal(serie('2027-02-01', affectations, jours.map(d => t(d, d)), r), 2);
   assert.equal(serie('2027-02-02', affectations, jours.map(d => t(d, d)), r), 2);
 });
-
-import { xp, niveauXp, badges, atteint } from '../js/stats.js';
+test('série : dateDepart et stations retirées', () => {
+  const r = { dateDepart: '2027-01-03', joursLibres: [], retirees: { '2027-01-04': ['s1'], '2027-01-05': ['a', 'b', 'c', 'd'] }, extras: { '2027-01-04': 1 }, stationsParSoir: 4, stationsParJourWeekend: 12 };
+  const affectations = [
+    { date: '2027-01-02', stationId: 'avant' },
+    { date: '2027-01-03', stationId: 'j3' },
+    { date: '2027-01-04', stationId: 'j4a' },
+    { date: '2027-01-04', stationId: 'j4b' }
+  ];
+  assert.equal(serie('2027-01-06', affectations, [t('j3', '2027-01-03'), t('j4a', '2027-01-04'), t('j4b', '2027-01-04')], r), 2);
+  assert.equal(serie('2027-01-06', affectations, [t('j3', '2027-01-03'), t('j4a', '2027-01-04')], r), 0);
+});
 test('objectif : une station supplémentaire est facultative', () => {
   const prevues = ['a', 'b', 'c'].map(stationId => ({ date: '2027-01-04', stationId }));
   const faites = ['a', 'b'].map(x => t(x, '2027-01-04'));
