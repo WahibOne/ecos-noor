@@ -41,9 +41,9 @@ export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stat
     <section class="calendrier">
       <div class="barre"><button data-mois="-1" aria-label="Mois précédent"${mois <= min ? ' disabled' : ''}>‹</button><strong>${titre}</strong><button data-mois="1" aria-label="Mois suivant"${mois >= max ? ' disabled' : ''}>›</button></div>
       <div class="jours ${anim}">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<b>${x}</b>`).join('')}${cases}</div>
-      <button data-mois="0">Revenir à aujourd’hui</button></section>
+      <div class="actions-jour"><button data-mois="0">Revenir à aujourd’hui</button>
+      ${choisi >= aujourdhui && choisi >= depart && choisi < r.dateEcos ? `<button data-libre="${choisi}">${estLibre ? 'Reprendre ce jour' : 'Rendre ce jour libre'}</button>` : ''}</div></section>
     <h2>${dateLongue(choisi)}</h2>${l.length ? liste(l) : `<p class="doux">${msgVide}</p>`}
-    ${choisi >= aujourdhui && choisi >= depart && choisi < r.dateEcos ? `<p><button data-libre="${choisi}">${estLibre ? 'Reprendre ce jour' : 'Rendre ce jour libre'}</button></p>` : ''}
     <details id="matieres"${ouvert ? ' open' : ''}><summary>Matières et ordre</summary>
       <p class="doux">Les matières cochées passent en premier, dans cet ordre.</p>
       <ul id="ordre">${choisies.map(ligne).join('')}${autres.map(m => ligne(m)).join('')}</ul></details>

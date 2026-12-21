@@ -1,7 +1,7 @@
 // Les fichiers se mettent à jour tout seuls (réseau d'abord) : pas de numéro de version à changer.
 // Ajoute simplement tout nouveau fichier à la liste FICHIERS pour qu'il soit aussi disponible hors ligne.
 const PREFIXE = 'ecos-noor-';
-const CACHE = PREFIXE + 'v49543c5f';
+const CACHE = PREFIXE + 'v99f808cf';
 const FICHIERS = ['./', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/db.js', './js/seed.js', './js/planning.js', './js/export.js', './js/stats.js', './js/stations.js', './js/progression.js', './js/saisie.js', './js/semaine.js', './js/import.js', './js/sync.js', './js/fusion.js', './js/debloque.js', './js/rangs.js', './js/vendor/supabase.js', './js/vendor/jszip.min.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',

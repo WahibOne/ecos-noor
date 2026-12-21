@@ -50,8 +50,9 @@ function carte(s, saisir, retirable = false) {
   const btnRetirer = retirable && !s.faite
     ? `<button type="button" class="retirer-jour" data-id="${echapper(s.id)}" aria-label="Retirer ${echapper(s.titre)} de la journée">Retirer</button>`
     : '';
-  const btnAction = saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Mes notes' : 'Noter'}</button>` : '';
-  const boutons = btnRetirer && btnAction ? `<div class="actions-carte">${btnRetirer}${btnAction}</div>` : (btnRetirer || btnAction);
+  const btnAction = saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}"${saisir === 'saisir' && s.note != null ? ' data-modif="1"' : ''}>${saisir === 'fiche' ? 'Mes notes' : s.note == null ? 'Noter' : 'Modifier la note'}</button>` : '';
+  const btnNote = saisir === 'saisir' ? '' : `<button class="saisir" data-id="${echapper(s.id)}"${s.note == null ? '' : ' data-modif="1"'}>${s.note == null ? 'Noter' : 'Modifier la note'}</button>`;
+  const boutons = btnNote ? `<div class="actions-carte">${btnAction}${btnNote}</div>` : btnRetirer && btnAction ? `<div class="actions-carte">${btnRetirer}${btnAction}</div>` : (btnRetirer || btnAction);
   return `<li class="station${s.faite ? ' faite' : ''}" style="--c:var(--${cle})">${titre}
     <span class="doux">${echapper(s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`).join(', '))}</span>
     <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${boutons}</div></li>`;

@@ -62,7 +62,7 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
       ${titreHtml}
       <div class="station-matiere-meta">
         <span class="puce puce-type" style="--c:var(--${echapper(s.type)})">${echapper(s.type)}</span>
-        <span class="puce puce-note" style="--c:var(--${cle})">${libelleNote}</span>
+        <button type="button" class="puce puce-note saisir" style="--c:var(--${cle})" data-id="${echapper(s.id)}"${note == null ? '' : ' data-modif="1"'} aria-label="Noter ${echapper(s.titre)}">${libelleNote} ✎</button>
       </div>
     </li>`;
   };
