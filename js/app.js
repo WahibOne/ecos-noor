@@ -1,4 +1,4 @@
-import { planifier, signature, migrerJoursLibres } from './planning.js';
+import { planifier, signature, migrerJoursLibres, capaciteBase } from './planning.js';
 import { supprimerDemo, ouvrir, tout, lire, enregistrer, supprimer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
@@ -92,18 +92,23 @@ const ECRANS = {
     const alerteRetard = d.plan.retard > 0 ? `<p class="alerte retard">⏳ ${d.plan.retard} station${d.plan.retard > 1 ? 's' : ''} en retard — le planning a été décalé.</p>` : '';
     const avantDepart = d.reglages.dateDepart > auj;
     const nbRetirees = d.reglages.retirees?.[auj]?.length || 0;
-    const blocListe = avantDepart && !l.length
-      ? `<p class="doux">Le planning démarre le ${dateComplete(d.reglages.dateDepart)}.</p>`
-      : !l.length && nbRetirees > 0
-        ? '<p class="doux">Toutes les stations de la journée ont été retirées et décalées.</p>'
-        : d.plan.jours[0]?.capacite === 0
-          ? '<p>Journée libre 🌴</p>'
-          : jauge + liste(l, 'saisir', true);
-    const lienRetablir = nbRetirees > 0
-      ? `<p class="doux info-retirees">${nbRetirees} station${nbRetirees > 1 ? 's' : ''} retirée${nbRetirees > 1 ? 's' : ''} aujourd’hui. <button type="button" id="retablir-retirees" class="lien-btn">Rétablir</button></p>`
+    const labelAjout = d.plan.jours[0]?.capacite === 0 && !nbRetirees && !avantDepart
+      ? 'Faire une station quand même'
+      : 'Ajouter une station supplémentaire';
+    const carteAjout = d.stations.length
+      ? `<li class="station-ajout"><button type="button" id="plus">${labelAjout}</button></li>`
       : '';
-    return `<h2>${dateLongue(auj)}</h2>` + alerteRetard + blocListe + lienRetablir +
-      (d.stations.length ? `<p><button id="plus">${d.plan.jours[0]?.capacite === 0 && !nbRetirees && !avantDepart ? 'Faire une station quand même' : '+ Une station supplémentaire'}</button></p>` : '');
+    const blocAjoutSeul = carteAjout ? `<ul>${carteAjout}</ul>` : '';
+    const blocListe = avantDepart && !l.length
+      ? `<p class="doux">Le planning démarre le ${dateComplete(d.reglages.dateDepart)}.</p>${blocAjoutSeul}`
+      : !l.length && nbRetirees > 0
+        ? `<p class="doux">Toutes les stations de la journée ont été retirées et décalées.</p>${blocAjoutSeul}`
+        : d.plan.jours[0]?.capacite === 0
+          ? `<p>Journée libre 🌴</p>${blocAjoutSeul}`
+          : l.length
+            ? jauge + `<ul>${l.map(s => carte(s, 'saisir', true)).join('')}${carteAjout}</ul>`
+            : `<p class="doux">Aucune station ici.</p>${blocAjoutSeul}`;
+    return `<h2>${dateLongue(auj)}</h2>` + alerteRetard + blocListe;
   },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
   stations: d => ecranStations(d, { echapper, liste }),
@@ -237,20 +242,6 @@ vue.addEventListener('click', async e => {
       clearTimeout(info._timer);
       info._timer = setTimeout(() => { info.hidden = true; dernierRetrait = null; }, 8000);
     } catch (err) { erreur(err); }
-    return;
-  }
-  if (e.target.id === 'retablir-retirees') {
-    const auj = jour();
-    try {
-      const r = await lire('reglages', 'principal');
-      if (r.retirees?.[auj]) {
-        const retirees = { ...r.retirees };
-        delete retirees[auj];
-        r.retirees = retirees;
-        await enregistrer('reglages', r);
-        await afficher();
-      }
-    } catch (err) { erreur(err); }
   }
 });
 
@@ -289,13 +280,16 @@ function lireChamps(r) {
 }
 
 vue.addEventListener('click', async e => {
+  const btnPlus = e.target.closest('#plus');
   const { id, classList, dataset } = e.target;
-  if (!['sauver', 'ajouterLibre', 'plus'].includes(id) && !classList.contains('retirerLibre')) return;
+  if (!btnPlus && !['sauver', 'ajouterLibre'].includes(id) && !classList.contains('retirerLibre')) return;
   try {
     const r = await lire('reglages', 'principal');
     let message = 'Réglages enregistrés.';
-    if (id === 'plus') {
-      r.extras = { ...r.extras, [jour()]: (r.extras?.[jour()] || 0) + 1 };
+    if (btnPlus) {
+      const auj = jour();
+      const net = capaciteBase(auj, r) + (r.extras?.[auj] || 0) - (r.retirees?.[auj]?.length || 0);
+      r.extras = { ...r.extras, [auj]: (r.extras?.[auj] || 0) + (net < 0 ? 1 - net : 1) };
       message = '';
     } else {
       lireChamps(r); // les autres champs en cours de saisie ne sont pas perdus

@@ -5,9 +5,20 @@ export const normaliser = t => String(t).normalize('NFD').replace(/\p{M}/gu, '')
   .toLowerCase().replace(/œ/g, 'oe').replace(/’/g, "'");
 export const statut = s => s.note == null ? 'afaire' : s.note <= 10 ? 'arefaire' : 'faite';
 
-export function places(tentatives, rangDepart) {
+export function meilleuresNotes(tentatives) {
   const meilleures = new Map();
-  for (const t of tentatives) meilleures.set(t.stationId, Math.max(t.note, meilleures.get(t.stationId) ?? 0));
+  for (const t of tentatives) {
+    if (t.note == null) continue;
+    const note = Number(t.note);
+    if (Number.isNaN(note)) continue;
+    const prev = meilleures.get(t.stationId);
+    if (prev == null || note > prev) meilleures.set(t.stationId, note);
+  }
+  return meilleures;
+}
+
+export function places(tentatives, rangDepart) {
+  const meilleures = meilleuresNotes(tentatives);
   const gains = [...meilleures.values()].reduce((n, x) => n + (x > 18 ? 5 : x > 15 ? 3 : x > 10 ? 1 : 0), 0);
   return Math.max(1, rangDepart - gains);
 }
@@ -45,8 +56,7 @@ export function niveauXp(x) {
 export const TITRES_NIVEAU = ['Stagiaire', 'Externe', 'Interne', 'Chef de clinique', 'Praticien', 'Professeur'];
 export const titreNiveau = n => TITRES_NIVEAU[Math.min(5, Math.floor((n - 1) / 3))];
 export function badges(tentatives, jours) {
-  const meilleures = new Map();
-  for (const t of tentatives) meilleures.set(t.stationId, Math.max(t.note, meilleures.get(t.stationId) ?? 0));
+  const meilleures = meilleuresNotes(tentatives);
   const f = meilleures.size, notes = [...meilleures.values()];
   return [['🌱', 'Première station', f >= 1], ['📚', '10 stations', f >= 10], ['🎯', '50 stations', f >= 50], ['🏛️', '100 stations', f >= 100],
     ['🔥', '3 jours de suite', jours >= 3], ['⚡', '7 jours de suite', jours >= 7], ['👑', '30 jours de suite', jours >= 30],

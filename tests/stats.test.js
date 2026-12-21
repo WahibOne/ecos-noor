@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliser, places, serie, xp, niveauXp, badges, atteint } from '../js/stats.js';
+import { normaliser, places, serie, xp, niveauXp, badges, atteint, meilleuresNotes } from '../js/stats.js';
 
 const t = (stationId, date, note = 12) => ({ stationId, date, note });
 
@@ -37,4 +37,18 @@ test('xp, niveaux et badges', () => {
   assert.deepEqual(niveauXp(0), { n: 1, pct: 0, reste: 60 });
   assert.equal(niveauXp(60).n, 2);
   assert.equal(badges([t('a', 'x', 20)], 0).filter(b => b.ok).length, 2);
+});
+test('meilleuresNotes : garde le maximum par station y compris 0 et ignore null', () => {
+  const m = meilleuresNotes([
+    t('a', '2027-01-01', 12),
+    t('a', '2027-01-02', 17.5),
+    t('a', '2027-01-03', 14),
+    t('b', '2027-01-01', 0),
+    t('c', '2027-01-01', null),
+    t('d', '2027-01-01', undefined)
+  ]);
+  assert.equal(m.get('a'), 17.5);
+  assert.equal(m.get('b'), 0);
+  assert.equal(m.has('c'), false);
+  assert.equal(m.has('d'), false);
 });

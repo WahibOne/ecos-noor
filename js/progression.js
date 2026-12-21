@@ -1,8 +1,12 @@
 // Avancement, série, places virtuelles, graphique d'évolution, ordre des matières et célébrations
 import { tout, lire, enregistrer } from './db.js';
-import { places, serie, atteint, badges, couleurMatiere, moyennesParMatiere } from './stats.js';
+import { places, serie, atteint, badges, couleurMatiere, moyennesParMatiere, meilleuresNotes } from './stats.js';
 import { plus } from './planning.js';
 import { jour } from './seed.js';
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const niveauCle = note => note == null ? 'jamais' : note <= 10 ? 'faible' : note <= 15 ? 'moyen' : note <= 18 ? 'bien' : 'top';
+const ouvertes = new Set(); // matières dépliées conservées lors des rafraîchissements
 
 function graphiqueNotes(tentatives) {
   const triees = [...tentatives].sort((a, b) => a.date.localeCompare(b.date) || (a.id ?? 0) - (b.id ?? 0));
@@ -37,6 +41,7 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
     const style = couleur ? ` style="--mc:${couleur}"` : '';
     return `<label${style}>${echapper(nom)} : ${n} sur ${l.length}<progress value="${n}" max="${l.length || 1}"></progress></label>`;
   };
+  const best = meilleuresNotes(tentatives);
   const toutesMatieres = [...new Set(stations.flatMap(s => s.matieres))];
   const ordre = reglages.ordreMatieres || [];
   const matieres = [...toutesMatieres].sort((a, b) => {
@@ -46,20 +51,49 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
     if (ib !== -1) return 1;
     return a.localeCompare(b, 'fr');
   });
+  const renduStation = s => {
+    const note = best.get(s.id);
+    const cle = niveauCle(note);
+    const libelleNote = note == null ? 'Pas faite' : `${String(note).replace('.', ',')}/20`;
+    const titreHtml = UUID.test(s.id)
+      ? `<a class="lien-station" href="https://app.docecos.fr/stations/${echapper(s.id)}" target="_blank" rel="noopener">${echapper(s.titre)} <span class="ouvrir-station" aria-hidden="true">↗</span></a>`
+      : `<span class="nom-station">${echapper(s.titre)}</span>`;
+    return `<li class="station-matiere">
+      ${titreHtml}
+      <div class="station-matiere-meta">
+        <span class="puce puce-type" style="--c:var(--${echapper(s.type)})">${echapper(s.type)}</span>
+        <span class="puce puce-note" style="--c:var(--${cle})">${libelleNote}</span>
+      </div>
+    </li>`;
+  };
   const ligneMatiere = (m, i) => {
     const l = stations.filter(s => s.matieres.includes(m));
-    const n = l.filter(s => s.note != null).length;
+    const n = l.filter(s => best.has(s.id)).length;
     const couleur = couleurMatiere(m);
-    return `<li class="matiere-ordre" data-m="${echapper(m)}" style="--mc:${couleur}">
-      <span class="poignee" aria-hidden="true" title="Glisser pour changer l’ordre">≡</span>
-      <span class="rang-matiere" aria-hidden="true">${i + 1}</span>
-      <div class="matiere-corps">
-        <div class="matiere-titre"><span>${echapper(m)}</span><small class="doux">${n} sur ${l.length}</small></div>
-        <progress value="${n}" max="${l.length || 1}"></progress>
+    const estOuverte = ouvertes.has(m);
+    const triees = [...l].sort((a, b) => {
+      const na = best.get(a.id), nb = best.get(b.id);
+      if ((na == null) !== (nb == null)) return na == null ? 1 : -1;
+      if (na != null && nb != null && na !== nb) return nb - na;
+      return a.titre.localeCompare(b.titre, 'fr');
+    });
+    const listeHtml = triees.length
+      ? `<ul class="liste-stations-matiere">${triees.map(renduStation).join('')}</ul>`
+      : '<p class="doux">Aucune station dans cette matière.</p>';
+    return `<li class="matiere-ordre${estOuverte ? ' ouvert' : ''}" data-m="${echapper(m)}" style="--mc:${couleur}">
+      <div class="matiere-entete">
+        <span class="poignee" aria-hidden="true" title="Glisser pour changer l’ordre">≡</span>
+        <span class="rang-matiere" aria-hidden="true">${i + 1}</span>
+        <div class="matiere-corps">
+          <div class="matiere-titre"><span>${echapper(m)}</span><small class="doux">${n} sur ${l.length}</small></div>
+          <progress value="${n}" max="${l.length || 1}"></progress>
+        </div>
+        <button type="button" class="toggle-stations" aria-expanded="${estOuverte}" aria-controls="st-mat-${i}" aria-label="${estOuverte ? 'Masquer' : 'Afficher'} les stations de ${echapper(m)}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
       </div>
-      <div class="matiere-fleches">
-        <button type="button" class="ordre-prog-pas" data-pas="-1" aria-label="Monter ${echapper(m)}"${i ? '' : ' disabled'}>↑</button>
-        <button type="button" class="ordre-prog-pas" data-pas="1" aria-label="Descendre ${echapper(m)}"${i < matieres.length - 1 ? '' : ' disabled'}>↓</button>
+      <div class="matiere-stations" id="st-mat-${i}"${estOuverte ? '' : ' hidden'}>
+        ${listeHtml}
       </div>
     </li>`;
   };
@@ -80,7 +114,7 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
     <h2>Par type</h2>${['PS', 'SS', 'PSS'].map(t => barre(t, stations.filter(s => s.type === t))).join('')}
     <h2>Par matière</h2>
     ${matieres.length
-      ? `<p class="doux consigne-ordre">Glisse les matières avec <strong>≡</strong> (ou utilise les flèches) pour changer leur ordre d’apparition dans le planning.</p>
+      ? `<p class="doux consigne-ordre">Glisse les matières avec <strong>≡</strong> pour changer leur ordre dans le planning, ou appuie sur la flèche pour voir leurs stations et meilleures notes.</p>
          <ul id="ordre-progression">${matieres.map(ligneMatiere).join('')}</ul>`
       : '<p class="doux">Importe des stations pour voir et classer les matières.</p>'}`;
 }
@@ -94,23 +128,27 @@ export function brancherProgression(vue, rafraichir) {
     await rafraichir();
   };
   const majRangs = listeEl => {
-    listeEl.querySelectorAll('li[data-m]').forEach((li, i) => {
+    listeEl.querySelectorAll('li.matiere-ordre[data-m]').forEach((li, i) => {
       const rang = li.querySelector('.rang-matiere');
       if (rang) rang.textContent = String(i + 1);
     });
   };
 
+  // Déplier / replier la liste des stations d'une matière
   vue.addEventListener('click', e => {
-    const b = e.target.closest('.ordre-prog-pas');
+    const b = e.target.closest('.toggle-stations');
     if (!b) return;
-    const listeEl = b.closest('#ordre-progression');
-    if (!listeEl) return;
-    const items = [...listeEl.querySelectorAll('li[data-m]')].map(li => li.dataset.m);
-    const i = items.indexOf(b.closest('li[data-m]').dataset.m);
-    const j = i + +b.dataset.pas;
-    if (i < 0 || j < 0 || j >= items.length) return;
-    [items[i], items[j]] = [items[j], items[i]];
-    sauverOrdre(items).catch(console.error);
+    const li = b.closest('li.matiere-ordre[data-m]');
+    const panneau = li?.querySelector('.matiere-stations');
+    if (!li || !panneau) return;
+    const m = li.dataset.m;
+    const seraOuvert = !ouvertes.has(m);
+    if (seraOuvert) ouvertes.add(m);
+    else ouvertes.delete(m);
+    li.classList.toggle('ouvert', seraOuvert);
+    b.setAttribute('aria-expanded', String(seraOuvert));
+    b.setAttribute('aria-label', `${seraOuvert ? 'Masquer' : 'Afficher'} les stations de ${m}`);
+    panneau.hidden = !seraOuvert;
   });
 
   // Glisser au doigt ou à la souris via la poignée ≡
@@ -119,12 +157,12 @@ export function brancherProgression(vue, rafraichir) {
     const poignee = e.target.closest('#ordre-progression .poignee');
     if (!poignee) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    glisse = poignee.closest('li[data-m]');
+    glisse = poignee.closest('li.matiere-ordre[data-m]');
     listeEl = glisse?.parentElement;
     if (!glisse || !listeEl) return;
     e.preventDefault();
     pointerId = e.pointerId;
-    ordreInitial = [...listeEl.querySelectorAll('li[data-m]')].map(li => li.dataset.m).join('\0');
+    ordreInitial = [...listeEl.querySelectorAll(':scope > li.matiere-ordre[data-m]')].map(li => li.dataset.m).join('\0');
     glisse.classList.add('glisse');
     listeEl.classList.add('en-glissement');
     try { listeEl.setPointerCapture(pointerId); } catch {}
@@ -134,9 +172,9 @@ export function brancherProgression(vue, rafraichir) {
     e.preventDefault();
     if (e.clientY < 80) scrollBy(0, -10);
     else if (e.clientY > innerHeight - 100) scrollBy(0, 10);
-    const autres = [...listeEl.querySelectorAll('li[data-m]')].filter(el => el !== glisse);
+    const autres = [...listeEl.querySelectorAll(':scope > li.matiere-ordre[data-m]')].filter(el => el !== glisse);
     const apres = autres.find(el => {
-      const rect = el.getBoundingClientRect();
+      const rect = (el.querySelector('.matiere-entete') || el).getBoundingClientRect();
       return e.clientY < rect.top + rect.height / 2;
     });
     if (apres) {
@@ -156,7 +194,7 @@ export function brancherProgression(vue, rafraichir) {
     listeCourante.classList.remove('en-glissement');
     try { listeCourante.releasePointerCapture(pid); } catch {}
     glisse = null; listeEl = null; pointerId = null; ordreInitial = null;
-    const nouveau = [...listeCourante.querySelectorAll('li[data-m]')].map(li => li.dataset.m);
+    const nouveau = [...listeCourante.querySelectorAll(':scope > li.matiere-ordre[data-m]')].map(li => li.dataset.m);
     if (nouveau.join('\0') !== init) {
       navigator.vibrate?.(15);
       sauverOrdre(nouveau).catch(console.error);
