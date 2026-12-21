@@ -1,5 +1,5 @@
 // Saisie d'une note : toucher la station, puis la note
-import { ajouter, supprimer, lire } from './db.js';
+import { ajouter, supprimer, lire, tout } from './db.js';
 import { jour } from './seed.js';
 
 export function brancherSaisie(vue, rafraichir, apres) {
@@ -25,6 +25,7 @@ export function brancherSaisie(vue, rafraichir, apres) {
     const maintenant = new Date(); // date et heure de l'appareil
     boite.close();
     try {
+      const premiere = !(await tout('tentatives')).some(t => t.stationId === stationId);
       derniere = await ajouter('tentatives', {
         stationId, date: jour(maintenant),
         heure: maintenant.toTimeString().slice(0, 5),
@@ -33,7 +34,9 @@ export function brancherSaisie(vue, rafraichir, apres) {
       });
       await rafraichir();
       await apres(stationId);
-      info.querySelector('span').textContent = `Note enregistrée : ${String(+note + (demi ? 0.5 : 0)).replace('.', ',')}/20`;
+      const gain = 10 + Math.round(+note + (demi ? 0.5 : 0)) + (premiere ? 15 : 0);
+      navigator.vibrate?.(25);
+      info.querySelector('span').textContent = `Note enregistrée : ${String(+note + (demi ? 0.5 : 0)).replace('.', ',')}/20 · +${gain} XP`;
       info.hidden = false;
       clearTimeout(minuteur);
       minuteur = setTimeout(() => info.hidden = true, 8000);

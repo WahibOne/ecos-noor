@@ -82,12 +82,28 @@ export async function brancherSync(rafraichir) {
   const etat = zone.querySelector('span'), bouton = zone.querySelector('button');
   let session, enCours, minuteur;
 
+  const accueil = document.querySelector('#accueil');
+  const connecter = async () => {
+    const { error } = await client.auth.signInWithOAuth({ provider: 'google',
+      options: { redirectTo: location.origin + location.pathname } });
+    if (error) accueil.querySelector('#accueil-info').textContent = etat.textContent = error.message;
+  };
+  accueil.querySelector('#google').addEventListener('click', connecter);
+
   async function synchroniser() {
     if (!session || enCours) return;
     enCours = true;
     etat.textContent = 'Synchronisation…';
     try {
-      if (!verifier(await client.rpc('is_allowed'))) throw new Error('Ce compte n’est pas autorisé.');
+      if (!verifier(await client.rpc('is_allowed'))) {
+        await client.auth.signOut();
+        session = null;
+        localStorage.removeItem('ecos-connecte');
+        accueil.hidden = false;
+        bouton.textContent = 'Se connecter avec Google';
+        accueil.querySelector('#accueil-info').textContent = 'Ce compte n’est pas autorisé. Choisis-en un autre.';
+        throw new Error('Ce compte n’est pas autorisé.');
+      }
       const memoire = JSON.parse(localStorage.getItem('ecos-sync') || '{}');
       let change = false;
       for (const t of TABLES) {
@@ -106,10 +122,7 @@ export async function brancherSync(rafraichir) {
   const bientot = () => { clearTimeout(minuteur); minuteur = setTimeout(synchroniser, 3000); };
 
   bouton.addEventListener('click', async () => {
-    if (session) return synchroniser();
-    const { error } = await client.auth.signInWithOAuth({ provider: 'google',
-      options: { redirectTo: location.origin + location.pathname } });
-    if (error) etat.textContent = error.message;
+    return session ? synchroniser() : connecter();
   });
   addEventListener('online', synchroniser);
   document.addEventListener('visibilitychange', bientot);
@@ -117,6 +130,7 @@ export async function brancherSync(rafraichir) {
 
   session = (await client.auth.getSession()).data.session;
   zone.hidden = false;
+  if (session) { localStorage.setItem('ecos-connecte', '1'); accueil.hidden = true; }
   bouton.textContent = session ? 'Synchroniser' : 'Se connecter avec Google';
   await synchroniser();
 }

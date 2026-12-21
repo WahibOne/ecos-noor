@@ -5,12 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ECOS de Noor</title>
 <meta name="theme-color" content="#6D5BD0">
+<script>try{var t=localStorage.getItem("ecos-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/icon-180.png">
 <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
-<header><h1 id="titre">Aujourd’hui</h1><p id="compte"></p><p id="sync" hidden><span role="status"></span> <button type="button"></button></p></header>
+<div id="accueil" hidden><div class="logo" aria-hidden="true">🩺</div><h1>ECOS de Noor</h1>
+<p>Ton planning, tes notes et ton rang, retrouvés sur tous tes appareils.</p>
+<button type="button" id="google"><b aria-hidden="true">G</b>Continuer avec Google</button><p id="accueil-info" role="status">La première connexion demande internet.</p></div>
+<header><h1 id="titre">Aujourd’hui</h1><p id="compte"></p><button type="button" id="theme" aria-label="Changer de thème"></button><a id="rang" href="#progression"></a><p id="sync" hidden><span role="status"></span> <button type="button"></button></p></header>
 <main id="vue"><p>Chargement…</p></main>
 <div id="info" role="status" hidden><span></span><button type="button">Annuler</button></div>
 <dialog id="saisie" aria-label="Saisir une note"><h2></h2><form>

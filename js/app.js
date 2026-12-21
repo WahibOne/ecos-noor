@@ -2,6 +2,7 @@ import { planifier, signature, samedisDuMois, samediLibre } from './planning.js'
 import { supprimerDemo, ouvrir, tout, lire, enregistrer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
+import { places, serie, xp, niveauXp, titreNiveau } from './stats.js';
 import { ecranProgression, feter } from './progression.js';
 import { brancherExport, rappel, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
@@ -12,6 +13,22 @@ import { ecranSemaine, brancherSemaine } from './semaine.js';
 const TITRES = { aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
+
+// Thème clair / sombre : suit le système tant que le bouton n'a pas servi
+const racine = document.documentElement, boutonTheme = document.querySelector('#theme');
+const sombre = () => racine.dataset.theme ? racine.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+const majTheme = () => {
+  boutonTheme.textContent = sombre() ? '☀️' : '🌙';
+  boutonTheme.title = sombre() ? 'Passer en mode clair' : 'Passer en mode sombre';
+  document.querySelector('meta[name=theme-color]').content = sombre() ? '#100A1F' : '#7C3AED';
+};
+boutonTheme.addEventListener('click', () => {
+  racine.dataset.theme = sombre() ? 'light' : 'dark';
+  try { localStorage.setItem('ecos-theme', racine.dataset.theme); } catch {}
+  majTheme();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', majTheme);
+majTheme();
 
 const echapper = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const dateLongue = d => new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -45,6 +62,8 @@ async function actualiser() {
 }
 
 async function donnees() {
+  const p = await lire('reglages', 'principal');
+  if (!p.dateDepart) await enregistrer('reglages', { ...p, dateDepart: jour() });
   const plan = await actualiser();
   const [stations, tentatives, affectations, reglages] = await Promise.all(
     [tout('stations'), tout('tentatives'), tout('affectations'), lire('reglages', 'principal')]);
@@ -61,7 +80,8 @@ const ECRANS = {
   aujourdhui: d => {
     const l = d.affectations.filter(a => a.date === jour()).map(a => d.parId.get(a.stationId)).filter(Boolean);
     const n = l.filter(s => s.faite).length;
-    const jauge = l.length ? `<div class="jauge"><b>${n === l.length ? 'Journée terminée, bravo !' : `${n} sur ${l.length} stations faites`}</b><i style="--v:${100 * n / l.length}%"></i></div>` : '';
+    const sr = serie(jour(), d.affectations, d.tentatives, d.reglages);
+    const jauge = l.length ? `<div class="jauge"><div class="anneau" style="--v:${Math.round(100 * n / l.length)}"><span>${n}/${l.length}</span></div><div><b>${n === l.length ? 'Journée terminée, bravo ! 🎉' : n ? 'Continue comme ça 💪' : 'C’est parti ✨'}</b><small>${sr ? `🔥 ${sr} jour${sr > 1 ? 's' : ''} de suite` : 'Termine ta journée pour lancer ta série'}</small></div></div>` : '';
     return `<h2>${dateLongue(jour())}</h2>` + (d.plan.jours[0]?.capacite === 0 ? '<p>Week-end libre.</p>' : jauge + liste(l, 'saisir'));
   },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
@@ -89,6 +109,10 @@ async function afficher() {
   document.querySelector('#titre').textContent = TITRES[nom];
   const restant = Math.round((new Date(d.reglages.dateEcos) - new Date(jour())) / 864e5);
   document.querySelector('#compte').textContent = restant > 0 ? `ECOS dans ${restant} jours` : '';
+  {
+    const x = xp(d.tentatives), nv = niveauXp(x);
+    document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${places(d.tentatives, d.reglages.rangDepart).toLocaleString('fr-FR')}</b></span>`;
+  }
   vue.innerHTML = (nom !== 'aujourdhui' ? '' : d.stations.length ? await rappel() : '<p class="alerte">Commencez par <a href="#reglages">importer vos stations</a>.</p>') +
     ECRANS[nom](d) + (nom === 'reglages' && d.stations.some(s => s.id.startsWith('demo-'))
       ? '<p><button id="demo">Supprimer les données de démonstration</button></p>' : '');
@@ -105,8 +129,10 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').ca
 navigator.storage?.persist?.();
 
 ouvrir().then(() => {
+  document.querySelector('#accueil').hidden = !!localStorage.getItem('ecos-connecte');
+  vue.classList.add('entree');
   addEventListener('hashchange', () => {
-    const changer = () => afficher().then(() => scrollTo(0, 0)).catch(erreur);
+    const changer = () => afficher().then(() => { scrollTo(0, 0); vue.classList.remove('entree'); void vue.offsetWidth; vue.classList.add('entree'); }).catch(erreur);
     document.startViewTransition ? document.startViewTransition(changer) : changer();
   });
   brancherSaisie(vue, afficher, feter);

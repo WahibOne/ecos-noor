@@ -26,3 +26,24 @@ export function serie(aujourdhui, affectations, tentatives, reglages) {
   }
   return n;
 }
+
+// Gamification : XP = 10 par tentative + la note + 15 à la première fois sur une station
+export function xp(tentatives) {
+  const vues = new Set();
+  return tentatives.reduce((n, t) => n + 10 + Math.round(t.note) + (vues.has(t.stationId) ? 0 : (vues.add(t.stationId), 15)), 0);
+}
+export function niveauXp(x) {
+  const n = Math.floor(Math.sqrt(x / 60)) + 1, a = 60 * (n - 1) ** 2, b = 60 * n ** 2;
+  return { n, pct: Math.round(100 * (x - a) / (b - a)), reste: b - x };
+}
+export const TITRES_NIVEAU = ['Stagiaire', 'Externe', 'Interne', 'Chef de clinique', 'Praticien', 'Professeur'];
+export const titreNiveau = n => TITRES_NIVEAU[Math.min(5, Math.floor((n - 1) / 3))];
+export function badges(tentatives, jours) {
+  const meilleures = new Map();
+  for (const t of tentatives) meilleures.set(t.stationId, Math.max(t.note, meilleures.get(t.stationId) ?? 0));
+  const f = meilleures.size, notes = [...meilleures.values()];
+  return [['🌱', 'Première station', f >= 1], ['📚', '10 stations', f >= 10], ['🎯', '50 stations', f >= 50], ['🏛️', '100 stations', f >= 100],
+    ['🔥', '3 jours de suite', jours >= 3], ['⚡', '7 jours de suite', jours >= 7], ['👑', '30 jours de suite', jours >= 30],
+    ['⭐', '5 notes excellentes', notes.filter(n => n > 18).length >= 5], ['💎', 'Un 20/20', notes.some(n => n >= 20)]]
+    .map(([ico, nom, ok]) => ({ ico, nom, ok }));
+}

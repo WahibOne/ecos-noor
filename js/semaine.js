@@ -3,14 +3,31 @@ import { plus, capacite, samediLibre } from './planning.js';
 import { lire, enregistrer } from './db.js';
 import { jour } from './seed.js';
 
-let decalage = 0, ouvert = false;
+let mois, choisi, sens = 0, ouvert = false;
 const court = d => new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const moisPlus = (m, n) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
 
-export function ecranSemaine({ plan, reglages: r, affectations, stations, parId }, { echapper, dateLongue, liste }) {
-  const aujourdhui = jour();
-  const lundi = plus(aujourdhui, 7 * decalage - (new Date(aujourdhui).getUTCDay() + 6) % 7);
-  const samedi = plus(lundi, 5);
-  const libre = samediLibre(samedi.slice(0, 7), r.weekendsLibres);
+export function ecranSemaine({ plan, reglages: r, affectations, tentatives, stations, parId }, { echapper, dateLongue, liste }) {
+  const aujourdhui = jour(), depart = r.dateDepart, min = depart.slice(0, 7), max = r.dateEcos.slice(0, 7);
+  choisi ||= aujourdhui;
+  mois ||= choisi.slice(0, 7);
+  const duJour = d => affectations.filter(a => a.date === d && parId.has(a.stationId));
+  const faite = a => tentatives.some(t => t.stationId === a.stationId && t.date >= a.date);
+  const vide = (new Date(`${mois}-01`).getUTCDay() + 6) % 7;
+  let cases = '<i></i>'.repeat(vide);
+  for (let d = `${mois}-01`; d.startsWith(mois); d = plus(d, 1)) {
+    const l = duJour(d), ecos = d === r.dateEcos, hors = d < depart || d > r.dateEcos;
+    const libre = !hors && !ecos && capacite(d, r) === 0;
+    const classes = [d === aujourdhui && 'auj', d === choisi && 'choix', libre && 'libre', ecos && 'ecos', l.length && l.every(faite) && 'fini'].filter(Boolean).join(' ');
+    cases += `<button data-jour="${d}" class="${classes}" aria-label="${dateLongue(d)}, ${l.length} stations" aria-pressed="${d === choisi}"${hors ? ' disabled' : ''}>${+d.slice(8)}<small>${ecos ? '🎓' : libre ? '🌴' : l.length || ''}</small></button>`;
+  }
+  const titre = new Date(`${mois}-15`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const l = duJour(choisi).map(a => parId.get(a.stationId));
+  const j = new Date(choisi).getUTCDay();
+  const samedi = j === 0 ? plus(choisi, -1) : j === 6 ? choisi : null;
+  const libre = samedi && samediLibre(samedi.slice(0, 7), r.weekendsLibres);
+  const anim = sens > 0 ? 'droite' : sens < 0 ? 'gauche' : '';
+  sens = 0;
   const choisies = r.ordreMatieres;
   const autres = [...new Set(stations.flatMap(s => s.matieres))].filter(m => !choisies.includes(m)).sort((a, b) => a.localeCompare(b, 'fr'));
   const ligne = (m, i) => `<li data-m="${echapper(m)}"${i == null ? '' : ' class="choisie"'}>
@@ -18,25 +35,18 @@ export function ecranSemaine({ plan, reglages: r, affectations, stations, parId 
     <label><input type="checkbox" class="matiere" ${i == null ? '' : 'checked'}> ${echapper(m)}</label>
     ${i == null ? '' : `<button data-pas="-1" aria-label="Monter ${echapper(m)}"${i ? '' : ' disabled'}>↑</button>
     <button data-pas="1" aria-label="Descendre ${echapper(m)}"${i < choisies.length - 1 ? '' : ' disabled'}>↓</button>`}</li>`;
-  const jours = Array.from({ length: 7 }, (_, i) => plus(lundi, i)).map(d => {
-    const l = affectations.filter(a => a.date === d).map(a => parId.get(a.stationId)).filter(Boolean);
-    const vide = d >= r.dateEcos || capacite(d, r) === 0;
-    const resume = l.length ? `${l.length} stations` : d >= r.dateEcos ? 'après la veille des ECOS' : vide ? 'week-end libre' : 'aucune station';
-    return `<details${d === aujourdhui ? ' open' : ''}><summary>${dateLongue(d)} : ${resume}</summary>${l.length ? liste(l) : ''}</details>`;
-  }).join('');
   const fin = plan.finPremierPassage;
-  return `<dl><dt>Fin du premier passage</dt><dd>${fin ? `${dateLongue(fin)} ${fin.slice(0, 4)}` : 'Non calculable'}</dd>
-    <dt>ECOS</dt><dd>${dateLongue(r.dateEcos)} ${r.dateEcos.slice(0, 4)}</dd></dl>
-    ${plan.alerte ? '<p class="alerte" role="alert">Alerte : le premier passage dépasse les ECOS. Augmentez le nombre de stations par jour.</p>' : ''}
+  return `${plan.alerte ? '<p class="alerte" role="alert">Le premier passage dépasse les ECOS. Augmente le nombre de stations par jour.</p>' : ''}
+    <section class="calendrier">
+      <div class="barre"><button data-mois="-1" aria-label="Mois précédent"${mois <= min ? ' disabled' : ''}>‹</button><strong>${titre}</strong><button data-mois="1" aria-label="Mois suivant"${mois >= max ? ' disabled' : ''}>›</button></div>
+      <div class="jours ${anim}">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<b>${x}</b>`).join('')}${cases}</div>
+      <button data-mois="0">Revenir à aujourd’hui</button></section>
+    <h2>${dateLongue(choisi)}</h2>${l.length ? liste(l) : `<p class="doux">${choisi === r.dateEcos ? 'Jour des ECOS 🎓' : capacite(choisi, r) === 0 ? 'Week-end libre 🌴' : 'Aucune station ce jour.'}</p>`}
+    ${samedi && samedi >= aujourdhui && libre >= aujourdhui && libre !== samedi && samedi < r.dateEcos ? `<p><button data-libre="${samedi}">Rendre ce week-end libre</button></p><p class="doux">Remplace celui du ${court(libre)}.</p>` : ''}
     <details id="matieres"${ouvert ? ' open' : ''}><summary>Matières et ordre</summary>
-      <p class="doux">Les matières cochées passent en premier, dans cet ordre. Les autres suivent.</p>
+      <p class="doux">Les matières cochées passent en premier, dans cet ordre.</p>
       <ul id="ordre">${choisies.map(ligne).join('')}${autres.map(m => ligne(m)).join('')}</ul></details>
-    <div class="barre"><button data-semaine="-1" aria-label="Semaine précédente">‹</button>
-      <strong>${court(lundi)} au ${court(plus(lundi, 6))}</strong>
-      <button data-semaine="1" aria-label="Semaine suivante">›</button></div>${jours}
-    ${libre === samedi ? '<p><strong>Ce week-end est le week-end libre du mois.</strong></p>'
-      : samedi >= aujourdhui && libre >= aujourdhui && samedi < r.dateEcos
-        ? `<p><button data-libre="${samedi}">Rendre ce week-end libre</button></p><p class="doux">Remplace celui du ${court(libre)}.</p>` : ''}`;
+    <p class="doux">Départ le ${dateLongue(depart)}. Fin du premier passage : ${fin ? `${dateLongue(fin)} ${fin.slice(0, 4)}` : 'non calculable'}.</p>`;
 }
 
 export function brancherSemaine(vue, rafraichir) {
@@ -57,14 +67,22 @@ export function brancherSemaine(vue, rafraichir) {
   vue.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
-    const { semaine, pas, libre } = b.dataset;
-    if (semaine) { decalage += +semaine; rafraichir(); }
+    const { mois: saut, jour: date, pas, libre } = b.dataset;
+    if (saut) { sens = +saut; if (sens) mois = moisPlus(mois, sens); else { choisi = jour(); mois = choisi.slice(0, 7); } rafraichir(); }
+    if (date) { choisi = date; rafraichir(); }
     if (libre) modifier(r => r.weekendsLibres = [...r.weekendsLibres.filter(d => !d.startsWith(libre.slice(0, 7))), libre]);
     if (pas) {
       const liste = ordreAffiche(), i = liste.indexOf(b.closest('li').dataset.m);
       [liste[i], liste[i + +pas]] = [liste[i + +pas], liste[i]];
       modifier(r => r.ordreMatieres = liste);
     }
+  });
+
+  let x = null;
+  vue.addEventListener('touchstart', e => x = e.target.closest('.calendrier') ? e.touches[0].clientX : null, { passive: true });
+  vue.addEventListener('touchend', e => {
+    const dx = x == null ? 0 : e.changedTouches[0].clientX - x;
+    if (Math.abs(dx) > 60) vue.querySelector(`[data-mois="${dx < 0 ? 1 : -1}"]`)?.click();
   });
 
   // Glisser au doigt ou à la souris, par la poignée

@@ -14,3 +14,11 @@ test('série : le week-end libre ne casse pas', () => {
   assert.equal(serie('2027-02-01', affectations, jours.map(d => t(d, d)), r), 2);
   assert.equal(serie('2027-02-02', affectations, jours.map(d => t(d, d)), r), 2);
 });
+
+import { xp, niveauXp, badges } from '../js/stats.js';
+test('xp, niveaux et badges', () => {
+  assert.equal(xp([t('a', 'x', 14), t('a', 'x', 16), t('b', 'x', 10)]), 100);
+  assert.deepEqual(niveauXp(0), { n: 1, pct: 0, reste: 60 });
+  assert.equal(niveauXp(60).n, 2);
+  assert.equal(badges([t('a', 'x', 20)], 0).filter(b => b.ok).length, 2);
+});

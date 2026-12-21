@@ -1,6 +1,6 @@
 // Avancement, série, places virtuelles et célébrations
 import { tout, lire, enregistrer } from './db.js';
-import { places, serie, atteint } from './stats.js';
+import { places, serie, atteint, badges } from './stats.js';
 import { plus } from './planning.js';
 import { jour } from './seed.js';
 
@@ -12,10 +12,21 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
   const matieres = [...new Set(stations.flatMap(s => s.matieres))].sort((a, b) => a.localeCompare(b, 'fr'));
   return `<dl><dt>Série de jours</dt><dd>${serie(jour(), affectations, tentatives, reglages)}</dd>
     <dt>Places virtuelles</dt><dd>${places(tentatives, reglages.rangDepart).toLocaleString('fr-FR')}</dd></dl>
+    <h2>Badges</h2><div class="badges">${badges(tentatives, serie(jour(), affectations, tentatives, reglages)).map(b => `<span class="badge${b.ok ? ' ok' : ''}"><span aria-hidden="true">${b.ico}</span>${b.nom}<small class="doux">${b.ok ? 'Débloqué' : 'À débloquer'}</small></span>`).join('')}</div>
     <p class="doux"><strong>C'est un jeu, pas une prévision de classement.</strong></p>
     <h2>Avancement global</h2>${barre('Stations faites', stations)}
     <h2>Par type</h2>${['PS', 'SS', 'PSS'].map(t => barre(t, stations.filter(s => s.type === t))).join('')}
     <h2>Par matière</h2>${matieres.map(m => barre(m, stations.filter(s => s.matieres.includes(m)))).join('')}`;
+}
+
+function confettis() {
+  const zone = document.createElement('div');
+  zone.className = 'confetti';
+  zone.setAttribute('aria-hidden', 'true');
+  const couleurs = ['#7C3AED', '#DB2777', '#FB7A45', '#FFD166', '#14C8A8', '#2F7FD1'];
+  zone.innerHTML = Array.from({ length: 48 }, () => `<i style="--x:${Math.random() * 100}%;--dx:${Math.random() * 160 - 80}px;--r:${Math.random() * 360}deg;--d:${1.6 + Math.random() * 1.4}s;--k:${couleurs[Math.floor(Math.random() * 6)]}"></i>`).join('');
+  document.body.append(zone);
+  setTimeout(() => zone.remove(), 3200);
 }
 
 // Appelée après une note saisie : chaque objectif n'est fêté qu'une fois
@@ -37,7 +48,8 @@ export async function feter(stationId) {
   const nouveaux = gagnes.filter(([c]) => !deja.has(c));
   if (!nouveaux.length) return;
   await enregistrer('reglages', { cle: 'fetes', cles: [...deja, ...nouveaux.map(([c]) => c)] });
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!calme) confettis();
   const fete = document.createElement('div');
   fete.className = 'fete';
   fete.setAttribute('role', 'status');
