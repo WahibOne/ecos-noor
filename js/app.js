@@ -1,4 +1,4 @@
-import { planifier, signature, migrerJoursLibres, capaciteBase } from './planning.js';
+import { planifier, signature, migrerJoursLibres, capacite } from './planning.js';
 import { supprimerDemo, ouvrir, tout, lire, enregistrer, supprimer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
@@ -214,9 +214,10 @@ vue.addEventListener('click', async e => {
   }
 });
 
-// Retirer une station de la journée (décale le planning) + annulation
+// Retirer une station de la journée (placée en tête du prochain jour prévu) + annulation
 const info = document.querySelector('#info');
 let dernierRetrait = null;
+const clonerObjet = o => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
 
 vue.addEventListener('click', async e => {
   const btnRet = e.target.closest('.retirer-jour');
@@ -227,16 +228,33 @@ vue.addEventListener('click', async e => {
       const [r, affs] = await Promise.all([lire('reglages', 'principal'), tout('affectations')]);
       const snapshot = affs.filter(a => a.date === auj);
       if (!snapshot.some(a => a.stationId === stationId)) return;
-      const retirees = { ...(r.retirees || {}) };
-      retirees[auj] = [...new Set([...(retirees[auj] || []), stationId])];
-      r.retirees = retirees;
-      dernierRetrait = { date: auj, stationId, snapshot };
+      const prevReglages = {
+        extras: clonerObjet(r.extras),
+        retirees: clonerObjet(r.retirees),
+        reportees: clonerObjet(r.reportees)
+      };
+      // Si une station supplémentaire était active ce jour-là, on consomme l'extra plutôt que d'empiler dans retirees
+      if ((r.extras?.[auj] || 0) > 0) {
+        const extras = { ...r.extras };
+        if (extras[auj] > 1) extras[auj] -= 1;
+        else delete extras[auj];
+        r.extras = extras;
+      } else {
+        const retirees = { ...(r.retirees || {}) };
+        retirees[auj] = [...new Set([...(retirees[auj] || []), stationId])];
+        r.retirees = retirees;
+      }
+      // On la place tout en tête du prochain jour actif (pile LIFO : dernier retrait = 1re du lendemain)
+      const reportees = { ...(r.reportees || {}) };
+      reportees[auj] = [stationId, ...(reportees[auj] || []).filter(x => x !== stationId)];
+      r.reportees = reportees;
+      dernierRetrait = { date: auj, snapshot, prevReglages };
       await supprimer('affectations', [auj, stationId]);
       await enregistrer('reglages', r);
       await enregistrer('reglages', { cle: 'planning', jour: auj, signature: signature(r) });
       await afficher();
       info.dataset.mode = 'retrait';
-      info.querySelector('span').textContent = 'Station retirée de la journée : planning décalé.';
+      info.querySelector('span').textContent = 'Station retirée : placée en tête du prochain jour.';
       info.querySelector('button').hidden = false;
       info.hidden = false;
       clearTimeout(info._timer);
@@ -247,17 +265,16 @@ vue.addEventListener('click', async e => {
 
 info.querySelector('button').addEventListener('click', async () => {
   if (info.dataset.mode !== 'retrait' || !dernierRetrait) return;
-  const { date, stationId, snapshot } = dernierRetrait;
+  const { date, snapshot, prevReglages } = dernierRetrait;
   dernierRetrait = null;
   info.hidden = true;
   clearTimeout(info._timer);
   try {
     const r = await lire('reglages', 'principal');
-    const retirees = { ...(r.retirees || {}) };
-    const reste = (retirees[date] || []).filter(x => x !== stationId);
-    if (reste.length) retirees[date] = reste;
-    else delete retirees[date];
-    r.retirees = retirees;
+    for (const k of ['extras', 'retirees', 'reportees']) {
+      if (prevReglages[k] !== undefined) r[k] = prevReglages[k];
+      else delete r[k];
+    }
     for (const a of snapshot) await enregistrer('affectations', a);
     await enregistrer('reglages', r);
     await enregistrer('reglages', { cle: 'planning', jour: date, signature: signature(r) });
@@ -287,10 +304,53 @@ vue.addEventListener('click', async e => {
     const r = await lire('reglages', 'principal');
     let message = 'Réglages enregistrés.';
     if (btnPlus) {
+      if (btnPlus.dataset.enCours) return;
+      btnPlus.dataset.enCours = '1';
       const auj = jour();
-      const net = capaciteBase(auj, r) + (r.extras?.[auj] || 0) - (r.retirees?.[auj]?.length || 0);
-      r.extras = { ...r.extras, [auj]: (r.extras?.[auj] || 0) + (net < 0 ? 1 - net : 1) };
-      message = '';
+      const [affs, stations] = await Promise.all([tout('affectations'), tout('stations')]);
+      const connues = new Set(stations.map(s => s.id));
+      const duJour = affs.filter(a => a.date === auj);
+      const dejaLa = new Set(duJour.map(a => a.stationId));
+      const suivantes = affs
+        .filter(a => a.date > auj && connues.has(a.stationId) && !dejaLa.has(a.stationId))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre);
+      if (!suivantes.length) {
+        info.dataset.mode = 'info';
+        info.querySelector('span').textContent = 'Aucune station à avancer depuis les prochains jours.';
+        info.querySelector('button').hidden = true;
+        info.hidden = false;
+        clearTimeout(info._timer);
+        info._timer = setTimeout(() => { info.hidden = true; }, 4000);
+        delete btnPlus.dataset.enCours;
+        return;
+      }
+      const stationId = suivantes[0].stationId;
+      // On retire la station de la file des reports du jour si elle y était
+      if (r.reportees?.[auj]?.includes(stationId)) {
+        const reportees = { ...r.reportees };
+        const reste = reportees[auj].filter(x => x !== stationId);
+        if (reste.length) reportees[auj] = reste;
+        else delete reportees[auj];
+        r.reportees = reportees;
+      }
+      const oldCap = capacite(auj, r);
+      if (r.retirees?.[auj]?.includes(stationId)) {
+        const retirees = { ...r.retirees };
+        const reste = retirees[auj].filter(x => x !== stationId);
+        if (reste.length) retirees[auj] = reste;
+        else delete retirees[auj];
+        r.retirees = retirees;
+      }
+      const manque = (oldCap + 1) - capacite(auj, r);
+      if (manque > 0) r.extras = { ...r.extras, [auj]: (r.extras?.[auj] || 0) + manque };
+      const ordre = duJour.reduce((m, a) => Math.max(m, a.ordre ?? -1), -1) + 1;
+      dernierRetrait = null;
+      if (info.dataset.mode === 'retrait') { info.hidden = true; clearTimeout(info._timer); }
+      await enregistrer('affectations', { date: auj, stationId, ordre });
+      await enregistrer('reglages', r);
+      await enregistrer('reglages', { cle: 'planning', jour: auj, signature: signature(r) });
+      await afficher();
+      return;
     } else {
       lireChamps(r); // les autres champs en cours de saisie ne sont pas perdus
       const libres = new Set(r.joursLibres);
@@ -307,6 +367,7 @@ vue.addEventListener('click', async e => {
     await afficher();
     if (message) vue.insertAdjacentHTML('afterbegin', `<p role="status">${message}</p>`);
   } catch (err) {
+    if (btnPlus) delete btnPlus.dataset.enCours;
     if (err.saisie) {
       vue.querySelector('.alerte-saisie')?.remove();
       vue.insertAdjacentHTML('afterbegin', `<p class="alerte alerte-saisie" role="alert">${echapper(err.message)}</p>`);

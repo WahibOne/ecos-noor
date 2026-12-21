@@ -35,7 +35,8 @@ export const capacite = (date, r) =>
   Math.max(0, capaciteBase(date, r) + (r.extras?.[date] || 0) - (r.retirees?.[date]?.length || 0));
 
 export const signature = r => JSON.stringify(
-  [r.dateDepart, r.dateEcos, r.ordreMatieres, r.joursLibres, r.stationsParSoir, r.stationsParJourWeekend, r.extras, r.retirees]);
+  [r.dateDepart, r.dateEcos, r.ordreMatieres, r.joursLibres, r.stationsParSoir, r.stationsParJourWeekend, r.extras, r.retirees,
+    ...(r.reportees && Object.keys(r.reportees).length ? [r.reportees] : [])]);
 
 function ordrePremierPassage(stations, ordre) {
   const rang = m => ordre.includes(m) ? ordre.indexOf(m) : ordre.length;
@@ -97,12 +98,33 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
     .map(a => a.stationId))];
   const nbRetard = manqueesVraies.length;
   const manquees = manqueesVraies.filter(id => !gardees.includes(id));
+  // Stations retirées : placées en tête du premier jour actif suivant leur retrait
+  const reporteesMap = new Map(); // id -> origDate (la plus récente)
+  const reporteesFile = [];
+  for (const [origDate, ids] of Object.entries(reglages.reportees || {})
+    .filter(([orig]) => !depart || orig >= depart)
+    .sort((a, b) => b[0].localeCompare(a[0]))) {
+    for (const id of ids || []) {
+      if (!connues.has(id) || reporteesMap.has(id)) continue;
+      // Déjà faite (ou conservée aujourd'hui) à origDate ou après : report soldé
+      if (dernier.get(id)?.date >= origDate) continue;
+      // Déjà replanifiée sur un jour passé strictement après origDate : elle passe en retard
+      if (origDate < aujourdhui && triees.some(a => a.stationId === id && a.date > origDate && a.date < aujourdhui)) continue;
+      reporteesMap.set(id, origDate);
+      reporteesFile.push({ id, origDate });
+    }
+  }
+  const differe = (id, d) => reporteesMap.has(id) && d <= reporteesMap.get(id);
   const premier = ordrePremierPassage(stations.filter(s => jamais.has(s.id) && !manquees.includes(s.id)),
     reglages.ordreMatieres);
-  const eligible = (id, d) => !exclue(id, d) && (jamais.has(id) || ecart(dernier.get(id).date, d) >= 7);
+  const eligible = (id, d) => !exclue(id, d) && !differe(id, d) && (jamais.has(id) || ecart(dernier.get(id).date, d) >= 7);
   const extraire = (file, d) => {
     const i = file.findIndex(id => eligible(id, d));
     return i < 0 ? null : file.splice(i, 1)[0];
+  };
+  const extraireReportee = d => {
+    const i = reporteesFile.findIndex(x => d > x.origDate && !exclue(x.id, d));
+    return i < 0 ? null : reporteesFile.splice(i, 1)[0].id;
   };
   let ronde = []; // chaque ronde de reprises passe par toutes les stations faites
   const completer = () => {
@@ -111,12 +133,16 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
       .sort((a, b) => cle(a)[0] - cle(b)[0] || cle(a)[1].localeCompare(cle(b)[1])));
   };
   const choisir = d => {
-    let id = extraire(manquees, d) || extraire(premier, d);
+    let id = extraireReportee(d) || extraire(manquees, d) || extraire(premier, d);
     if (!id && !jamais.size) {
       id = extraire(ronde, d);
       if (!id) { completer(); id = extraire(ronde, d); }
     }
-    if (id) ronde = ronde.filter(x => x !== id);
+    if (id) {
+      const m = manquees.indexOf(id); if (m >= 0) manquees.splice(m, 1);
+      const p = premier.indexOf(id); if (p >= 0) premier.splice(p, 1);
+      ronde = ronde.filter(x => x !== id);
+    }
     return id;
   };
 

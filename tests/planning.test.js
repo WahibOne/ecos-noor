@@ -103,3 +103,79 @@ test('dateDepart filtre les retards, stabilise retard avec gel et repousse un d�
   assert.notEqual(signature({ ...R, dateDepart: '2027-01-02' }), signature({ ...R, dateDepart: '2027-01-04' }));
   assert.notEqual(signature(R), signature({ ...R, retirees: { '2027-01-04': ['s000'] } }));
 });
+
+test('reportees : station retirée placée en tête du prochain jour actif (pile LIFO, saute les jours libres)', () => {
+  const stations = nombreux(12);
+  const r = {
+    ...R,
+    joursLibres: ['2027-01-05'],
+    retirees: { '2027-01-04': ['s001', 's003'] },
+    reportees: { '2027-01-04': ['s003', 's001'] }
+  };
+  const p = lancer({ stations, reglages: r });
+  assert.deepEqual(ids(p, '2027-01-04'), ['s000', 's002']);
+  assert.deepEqual(ids(p, '2027-01-05'), []);
+  assert.deepEqual(ids(p, '2027-01-06'), ['s003', 's001', 's004', 's005']);
+  assert.deepEqual(ids(p, '2027-01-07'), ['s006', 's007', 's008', 's009']);
+});
+test('reportees : passe avant les retards et les reprises, ne revient pas le même jour sans retirees', () => {
+  const stations = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map(id => st(id));
+  const affectations = [
+    { date: '2027-01-01', stationId: 'f', ordre: 0 }, // retards remplissant tout le 04
+    { date: '2027-01-01', stationId: 'g', ordre: 1 },
+    { date: '2027-01-01', stationId: 'h', ordre: 2 },
+    { date: '2027-01-01', stationId: 'i', ordre: 3 },
+    { date: '2027-01-01', stationId: 'e', ordre: 4 }, // reste en retard pour le 05
+    { date: '2027-01-04', stationId: 'a', ordre: 0 },
+    { date: '2027-01-04', stationId: 'b', ordre: 1 },
+    { date: '2027-01-04', stationId: 'c', ordre: 2 },
+    { date: '2027-01-04', stationId: 'd', ordre: 3 }
+  ];
+  const r = { ...R, reportees: { '2027-01-04': ['c'] } }; // sans retirees (cas d'un extra consommé)
+  const p = lancer({ stations, affectations, reglages: r });
+  assert.ok(!ids(p, '2027-01-04').includes('c'));
+  assert.equal(ids(p, '2027-01-05')[0], 'c');
+  assert.ok(ids(p, '2027-01-05').includes('e'));
+  // Lendemain (2027-01-05) : sans affectation intermédiaire, c reste en tête
+  const pLendemain = lancer({
+    aujourdhui: '2027-01-05',
+    stations,
+    affectations: [{ date: '2027-01-04', stationId: 'a', ordre: 0 }],
+    reglages: r
+  });
+  assert.equal(ids(pLendemain, '2027-01-05')[0], 'c');
+  // Si c a déjà été faite le 2027-01-04, le report est soldé
+  const pFait = lancer({
+    stations,
+    affectations,
+    tentatives: [essai('c', '2027-01-04', 14)],
+    reglages: r
+  });
+  assert.ok(!ids(pFait, '2027-01-05').includes('c'));
+  // Si c a été replanifiée le 2027-01-05 et qu'on est le 2027-01-06, reportees du 04 n'est plus appliqué deux fois
+  const pSurle = lancer({
+    aujourdhui: '2027-01-06',
+    stations,
+    affectations: [{ date: '2027-01-05', stationId: 'c', ordre: 0 }],
+    reglages: r
+  });
+  // Elle reste quand même première uniquement via manquees (retard normal)
+  assert.equal(ids(pSurle, '2027-01-06')[0], 'c');
+  assert.equal(pSurle.retard, 1);
+  // Signature rétrocompatible v4 si reportees est vide ou absent
+  assert.equal(signature(R), signature({ ...R, reportees: {} }));
+  assert.notEqual(signature(R), signature(r));
+});
+test('reportees : station de reprise (< 7 jours) retirée va bien en tête du lendemain', () => {
+  const stations = ['a', 'b', 'c', 'd', 'e'].map(id => st(id));
+  const tentatives = [
+    essai('a', '2026-12-20', 10),
+    essai('b', '2026-12-20', 11),
+    essai('c', '2026-12-20', 12),
+    essai('d', '2026-12-20', 13),
+    essai('e', '2026-12-30', 9) // seulement 6 jours avant le 2027-01-05
+  ];
+  const r = { ...R, reportees: { '2027-01-04': ['e'] }, retirees: { '2027-01-04': ['e'] } };
+  const p = lancer({ stations, tentatives, reglages: r });
+  assert.equal(ids(p, '2027-01-05')[0], 'e');
+});

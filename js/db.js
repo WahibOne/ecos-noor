@@ -8,6 +8,8 @@ export const REGLAGES_DEFAUT = {
   ordreMatieres: ['Cardiologie', 'Pneumologie', 'Neurologie', 'Pédiatrie', 'Gynécologie', 'Psychiatrie'],
   joursLibres: [], // dates des jours sans station
   extras: {}, // date -> nombre de stations supplémentaires ce jour-là
+  retirees: {}, // date -> ids retirés ce jour-là
+  reportees: {}, // date -> ids à placer en tête du premier jour actif suivant
   stationsParSoir: 4,
   stationsParJourWeekend: 12
 };
