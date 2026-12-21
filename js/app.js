@@ -19,11 +19,17 @@ const dateComplete = d => `${dateLongue(d)} ${d.slice(0, 4)}`;
 const niveau = note => note == null ? 0 : note <= 10 ? 1 : note <= 15 ? 2 : note <= 18 ? 3 : 4;
 const puce = (couleur, texte) => `<span class="puce" style="--c:var(--${couleur})">${echapper(texte)}</span>`;
 
+// Les identifiants importés depuis DocECOS sont ceux des stations du site
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 function carte(s, saisir) {
   const [cle, nom] = NIVEAUX[niveau(s.note)];
-  return `<li style="--c:var(--${cle})"><strong>${echapper(s.titre)}</strong>
+  const titre = UUID.test(s.id)
+    ? `<a class="lien" href="https://app.docecos.fr/stations/${s.id}" target="_blank" rel="noopener"><strong>${echapper(s.titre)}</strong></a><span class="ouvrir" aria-hidden="true">↗</span>`
+    : `<strong>${echapper(s.titre)}</strong>`;
+  return `<li class="station${s.faite ? ' faite' : ''}" style="--c:var(--${cle})">${titre}
     <span class="doux">${echapper([...s.matieres, ...s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`)].join(', '))}</span>
-    <div class="puces">${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}</div>${saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Voir la fiche' : 'Noter'}</button>` : ''}</li>`;
+    <div class="pied"><div class="puces">${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Voir la fiche' : 'Noter'}</button>` : ''}</div></li>`;
 }
 const liste = (l, saisir) => l.length ? `<ul>${l.map(s => carte(s, saisir)).join('')}</ul>` : '<p class="doux">Aucune station ici.</p>';
 
@@ -45,14 +51,19 @@ async function donnees() {
   // La dernière tentative (date puis id) donne la note affichée
   tentatives.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   const notes = new Map(tentatives.map(t => [t.stationId, t.note]));
-  stations.forEach(s => s.note = notes.get(s.id));
+  const duJour = new Set(tentatives.filter(t => t.date === jour()).map(t => t.stationId));
+  stations.forEach(s => { s.note = notes.get(s.id); s.faite = duJour.has(s.id); });
   affectations.sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre);
   return { plan, tentatives, stations, affectations, reglages, parId: new Map(stations.map(s => [s.id, s])) };
 }
 
 const ECRANS = {
-  aujourdhui: d => `<h2>${dateLongue(jour())}</h2>` +
-    (d.plan.jours[0]?.capacite === 0 ? '<p>Week-end libre.</p>' : liste(d.affectations.filter(a => a.date === jour()).map(a => d.parId.get(a.stationId)), 'saisir')),
+  aujourdhui: d => {
+    const l = d.affectations.filter(a => a.date === jour()).map(a => d.parId.get(a.stationId)).filter(Boolean);
+    const n = l.filter(s => s.faite).length;
+    const jauge = l.length ? `<div class="jauge"><b>${n === l.length ? 'Journée terminée, bravo !' : `${n} sur ${l.length} stations faites`}</b><i style="--v:${100 * n / l.length}%"></i></div>` : '';
+    return `<h2>${dateLongue(jour())}</h2>` + (d.plan.jours[0]?.capacite === 0 ? '<p>Week-end libre.</p>' : jauge + liste(l, 'saisir'));
+  },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
   stations: d => ecranStations(d, { echapper, liste }),
   progression: d => ecranProgression(d, { echapper }),
@@ -94,7 +105,10 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').ca
 navigator.storage?.persist?.();
 
 ouvrir().then(() => {
-  addEventListener('hashchange', () => afficher().then(() => scrollTo(0, 0)).catch(erreur));
+  addEventListener('hashchange', () => {
+    const changer = () => afficher().then(() => scrollTo(0, 0)).catch(erreur);
+    document.startViewTransition ? document.startViewTransition(changer) : changer();
+  });
   brancherSaisie(vue, afficher, feter);
   brancherExport(vue, afficher);
   brancherStations(vue, () => afficher().catch(erreur));
