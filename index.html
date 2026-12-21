@@ -14,14 +14,18 @@
 <div id="accueil" hidden><div class="logo" aria-hidden="true">🩺</div><h1>ECOS de Noor</h1>
 <p>Ton planning, tes notes et ton rang, retrouvés sur tous tes appareils.</p>
 <button type="button" id="google"><b aria-hidden="true">G</b>Continuer avec Google</button><p id="accueil-info" role="status">La première connexion demande internet.</p></div>
-<header><h1 id="titre">Aujourd’hui</h1><p id="compte"></p><button type="button" id="theme" aria-label="Changer de thème"></button><a id="rang" href="#progression"></a><p id="sync" hidden><span role="status"></span> <button type="button"></button></p></header>
+<header><h1 id="titre">Aujourd’hui</h1><p id="compte"></p><a id="rang" href="#progression"></a><p id="sync" hidden><span role="status"></span> <button type="button"></button></p></header>
 <main id="vue"><p>Chargement…</p></main>
 <div id="info" role="status" hidden><span></span><button type="button">Annuler</button></div>
 <dialog id="saisie" aria-label="Saisir une note"><h2></h2><form>
-<label><input type="checkbox" id="demi"> Ajouter un demi-point</label>
+<div class="saisie-directe">
+<label>Taper la note (/20)<input type="number" id="note-saisie" min="0" max="20" step="0.5" inputmode="decimal" placeholder="ex. 14,5"></label>
+<button type="button" id="valider-note">Valider</button>
+</div>
+<label><input type="checkbox" id="demi"> Ajouter un demi-point (grille)</label>
 <label>Commentaire (facultatif)<textarea id="commentaire" rows="2"></textarea></label>
 <div class="grille"><button type="button" data-note="0">0</button><button type="button" data-note="1">1</button><button type="button" data-note="2">2</button><button type="button" data-note="3">3</button><button type="button" data-note="4">4</button><button type="button" data-note="5">5</button><button type="button" data-note="6">6</button><button type="button" data-note="7">7</button><button type="button" data-note="8">8</button><button type="button" data-note="9">9</button><button type="button" data-note="10">10</button><button type="button" data-note="11">11</button><button type="button" data-note="12">12</button><button type="button" data-note="13">13</button><button type="button" data-note="14">14</button><button type="button" data-note="15">15</button><button type="button" data-note="16">16</button><button type="button" data-note="17">17</button><button type="button" data-note="18">18</button><button type="button" data-note="19">19</button><button type="button" data-note="20">20</button></div>
-<button type="button" id="fermer">Annuler</button></form></dialog>
+<div class="actions-saisie"><button type="button" id="retirer-note" class="danger" hidden>Retirer la note</button><button type="button" id="fermer">Annuler</button></div></form></dialog>
 <dialog id="fiche" aria-label="Notes de la station"><div></div><form method="dialog"><button>Fermer</button></form></dialog>
 <nav aria-label="Navigation principale">
   <a href="#aujourdhui"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg>Aujourd’hui</a>

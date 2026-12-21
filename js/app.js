@@ -2,7 +2,7 @@ import { planifier, signature, migrerJoursLibres } from './planning.js';
 import { supprimerDemo, ouvrir, tout, lire, enregistrer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
-import { places, serie, xp, niveauXp, titreNiveau } from './stats.js';
+import { places, serie, xp, niveauXp, titreNiveau, couleurMatiere } from './stats.js';
 import { ecranProgression, feter } from './progression.js';
 import { brancherExport, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
@@ -14,19 +14,16 @@ const TITRES = { aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'S
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
 
-// Thème clair / sombre : suit le système tant que le bouton n'a pas servi
-const racine = document.documentElement, boutonTheme = document.querySelector('#theme');
+// Thème clair / sombre : bouton déplacé dans Réglages
+const racine = document.documentElement;
 const sombre = () => racine.dataset.theme ? racine.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 const majTheme = () => {
-  boutonTheme.textContent = sombre() ? '☀️' : '🌙';
-  boutonTheme.title = sombre() ? 'Passer en mode clair' : 'Passer en mode sombre';
   document.querySelector('meta[name=theme-color]').content = sombre() ? '#100A1F' : '#7C3AED';
+  const btn = document.querySelector('#theme');
+  if (btn) {
+    btn.textContent = sombre() ? '☀️ Passer en mode clair' : '🌙 Passer en mode sombre';
+  }
 };
-boutonTheme.addEventListener('click', () => {
-  racine.dataset.theme = sombre() ? 'light' : 'dark';
-  try { localStorage.setItem('ecos-theme', racine.dataset.theme); } catch {}
-  majTheme();
-});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', majTheme);
 majTheme();
 
@@ -45,8 +42,8 @@ function carte(s, saisir) {
     ? `<a class="lien" href="https://app.docecos.fr/stations/${s.id}" target="_blank" rel="noopener"><strong>${echapper(s.titre)}</strong></a><span class="ouvrir" aria-hidden="true">↗</span>`
     : `<strong>${echapper(s.titre)}</strong>`;
   return `<li class="station${s.faite ? ' faite' : ''}" style="--c:var(--${cle})">${titre}
-    <span class="doux">${echapper([...s.matieres, ...s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`)].join(', '))}</span>
-    <div class="pied"><div class="puces">${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Mes notes' : 'Noter'}</button>` : ''}</div></li>`;
+    <span class="doux">${echapper(s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`).join(', '))}</span>
+    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Mes notes' : 'Noter'}</button>` : ''}</div></li>`;
 }
 const liste = (l, saisir) => l.length ? `<ul>${l.map(s => carte(s, saisir)).join('')}</ul>` : '<p class="doux">Aucune station ici.</p>';
 
@@ -86,7 +83,8 @@ const ECRANS = {
     const n = l.filter(s => s.faite).length;
     const sr = serie(jour(), d.affectations, d.tentatives, d.reglages);
     const jauge = l.length ? `<div class="jauge"><div class="anneau" style="--v:${Math.round(100 * n / l.length)}"><span>${n}/${l.length}</span></div><div><b>${n === l.length ? 'Journée terminée, bravo ! 🎉' : n ? 'Continue comme ça 💪' : 'C’est parti ✨'}</b><small>${sr ? `🔥 ${sr} jour${sr > 1 ? 's' : ''} de suite` : 'Termine ta journée pour lancer ta série'}</small></div></div>` : '';
-    return `<h2>${dateLongue(jour())}</h2>` + (d.plan.jours[0]?.capacite === 0 ? '<p>Journée libre 🌴</p>' : jauge + liste(l, 'saisir')) +
+    const alerteRetard = d.plan.retard > 0 ? `<p class="alerte retard">⏳ ${d.plan.retard} station${d.plan.retard > 1 ? 's' : ''} en retard — le planning a été décalé.</p>` : '';
+    return `<h2>${dateLongue(jour())}</h2>` + alerteRetard + (d.plan.jours[0]?.capacite === 0 ? '<p>Journée libre 🌴</p>' : jauge + liste(l, 'saisir')) +
       (d.stations.length ? `<p><button id="plus">${d.plan.jours[0]?.capacite === 0 ? 'Faire une station quand même' : '+ Une station supplémentaire'}</button></p>` : '');
   },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
@@ -102,7 +100,10 @@ const ECRANS = {
       <label>Ajouter un jour libre<input type="date" id="nouveauLibre" min="${auj}" max="${r.dateEcos}"></label>
       <p><button id="ajouterLibre">Ajouter ce jour</button></p>` +
       (libres.length ? `<ul id="libres">${libres.map(d => `<li>${dateComplete(d)} <button class="retirerLibre" data-jour="${d}" aria-label="Retirer le ${dateLongue(d)}">Retirer</button></li>`).join('')}</ul>` : '<p class="doux">Aucun jour libre à venir.</p>') +
-      `<p><button id="sauver">Enregistrer les réglages</button></p><p class="doux">Rang de départ : ${r.rangDepart}</p>
+      `<p><button id="sauver">Enregistrer les réglages</button></p>
+      <div class="reglage-ligne"><span>Apparence</span><button type="button" id="theme">${sombre() ? '☀️ Passer en mode clair' : '🌙 Passer en mode sombre'}</button></div>
+      <div class="reglage-ligne"><span>Synchronisation</span><span class="sync-statut"><i class="pastille-sync" aria-hidden="true"></i>${document.documentElement.dataset.sync === 'ok' ? 'À jour' : document.documentElement.dataset.sync === 'erreur' ? 'Erreur' : 'En attente'}</span></div>
+      <p class="doux">Rang de départ : ${r.rangDepart}</p>
       ${BLOC_SAUVEGARDE}<h2>Importer des stations</h2><p class="doux">ZIP ou HTML de la page DocECOS enregistrée, ou CSV.</p>
       <input type="file" id="fichier" aria-label="Fichier à importer" accept=".zip,.html,.htm,.csv">
       <div id="apercu" aria-live="polite"></div>`;
@@ -117,7 +118,7 @@ async function afficher() {
   document.querySelector('#compte').textContent = restant > 0 ? `ECOS dans ${restant} jours` : '';
   {
     const x = xp(d.tentatives), nv = niveauXp(x);
-    document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${places(d.tentatives, d.reglages.rangDepart).toLocaleString('fr-FR')}</b></span>`;
+    document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${places(d.tentatives, d.reglages.rangDepart).toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - places(d.tentatives, d.reglages.rangDepart)).toLocaleString('fr-FR')}</small></span>`;
   }
   vue.innerHTML = (nom !== 'aujourdhui' ? '' : d.stations.length ? '' : '<p class="alerte">Commencez par <a href="#reglages">importer vos stations</a>.</p>') +
     ECRANS[nom](d) + (nom === 'reglages' && d.stations.some(s => s.id.startsWith('demo-'))
@@ -134,11 +135,12 @@ const erreur = e => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
 navigator.storage?.persist?.();
 
+let fin;
 ouvrir().then(() => {
   document.querySelector('#accueil').hidden = !!localStorage.getItem('ecos-connecte');
-  vue.classList.add('entree');
+  vue.classList.add('entree'); setTimeout(() => vue.classList.remove('entree'), 900);
   addEventListener('hashchange', () => {
-    const changer = () => afficher().then(() => { scrollTo(0, 0); vue.classList.remove('entree'); void vue.offsetWidth; vue.classList.add('entree'); }).catch(erreur);
+    const changer = () => afficher().then(() => { scrollTo(0, 0); vue.classList.remove('entree'); void vue.offsetWidth; vue.classList.add('entree'); clearTimeout(fin); fin = setTimeout(() => vue.classList.remove('entree'), 900); }).catch(erreur);
     document.startViewTransition ? document.startViewTransition(changer) : changer();
   });
   brancherSaisie(vue, afficher, feter);
@@ -223,4 +225,9 @@ vue.addEventListener('click', async e => {
 
 vue.addEventListener('click', e => {
   if (e.target.id === 'demo') supprimerDemo().then(afficher).catch(erreur);
+  if (e.target.id === 'theme') {
+    racine.dataset.theme = sombre() ? 'light' : 'dark';
+    try { localStorage.setItem('ecos-theme', racine.dataset.theme); } catch {}
+    majTheme();
+  }
 });

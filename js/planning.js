@@ -88,6 +88,7 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
 
   const manquees = [...new Set(triees.filter(a => a.date < aujourdhui && !fait(a)).map(a => a.stationId))]
     .filter(id => !gardees.includes(id));
+  const nbRetard = manquees.length;
   const premier = ordrePremierPassage(stations.filter(s => jamais.has(s.id) && !manquees.includes(s.id)),
     reglages.ordreMatieres);
   const eligible = (id, d) => jamais.has(id) || ecart(dernier.get(id).date, d) >= 7;
@@ -127,5 +128,5 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
   for (let n = 0; jamais.size && n < 2000; n++, d = plus(d, 1)) {
     for (let k = capacite(d, reglages); k > 0 && jamais.size; k--) placer(jamais.values().next().value, d);
   }
-  return { affectations: resultat, jours, finPremierPassage: jamais.size ? null : fin, alerte };
+  return { affectations: resultat, jours, finPremierPassage: jamais.size ? null : fin, alerte, retard: nbRetard };
 }

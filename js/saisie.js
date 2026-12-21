@@ -1,27 +1,16 @@
-// Saisie d'une note : toucher la station, puis la note
+// Saisie d'une note : taper la note, toucher la grille, ou retirer la note
 import { ajouter, supprimer, lire, tout } from './db.js';
 import { jour } from './seed.js';
 
 export function brancherSaisie(vue, rafraichir, apres) {
   const boite = document.querySelector('#saisie');
   const info = document.querySelector('#info');
+  const champNote = boite.querySelector('#note-saisie');
+  const btnRetirer = boite.querySelector('#retirer-note');
   let stationId, derniere, minuteur;
 
-  vue.addEventListener('click', async e => {
-    const bouton = e.target.closest('.saisir');
-    if (!bouton) return;
-    stationId = bouton.dataset.id;
-    const s = await lire('stations', stationId);
-    boite.querySelector('h2').textContent = s.titre;
-    boite.querySelector('form').reset();
-    boite.showModal();
-  });
-
-  boite.addEventListener('click', async e => {
-    const { note } = e.target.dataset;
-    if (e.target.id === 'fermer') boite.close();
-    if (note === undefined || !boite.open) return;
-    const demi = boite.querySelector('#demi').checked && +note < 20;
+  async function enregistrerNote(valeur) {
+    const note = Math.min(20, Math.max(0, Math.round(valeur * 2) / 2));
     const maintenant = new Date(); // date et heure de l'appareil
     boite.close();
     try {
@@ -29,14 +18,15 @@ export function brancherSaisie(vue, rafraichir, apres) {
       derniere = await ajouter('tentatives', {
         stationId, date: jour(maintenant),
         heure: maintenant.toTimeString().slice(0, 5),
-        note: +note + (demi ? 0.5 : 0),
+        note,
         commentaire: boite.querySelector('#commentaire').value.trim(), importee: false
       });
       await rafraichir();
       await apres(stationId);
-      const gain = 10 + Math.round(+note + (demi ? 0.5 : 0)) + (premiere ? 15 : 0);
+      const gain = 10 + Math.round(note) + (premiere ? 15 : 0);
       navigator.vibrate?.(25);
-      info.querySelector('span').textContent = `Note enregistrée : ${String(+note + (demi ? 0.5 : 0)).replace('.', ',')}/20 · +${gain} XP`;
+      info.querySelector('span').textContent = `Note enregistrée : ${String(note).replace('.', ',')}/20 · +${gain} XP`;
+      info.querySelector('button').hidden = false;
       info.hidden = false;
       clearTimeout(minuteur);
       minuteur = setTimeout(() => info.hidden = true, 8000);
@@ -44,11 +34,74 @@ export function brancherSaisie(vue, rafraichir, apres) {
       console.error(err);
       alert('La note n’a pas pu être enregistrée.');
     }
+  }
+
+  vue.addEventListener('click', async e => {
+    const bouton = e.target.closest('.saisir');
+    if (!bouton) return;
+    stationId = bouton.dataset.id;
+    const [s, toutes] = await Promise.all([lire('stations', stationId), tout('tentatives')]);
+    const existantes = toutes.filter(t => t.stationId === stationId);
+    boite.querySelector('h2').textContent = s.titre;
+    boite.querySelector('form').reset();
+    if (btnRetirer) btnRetirer.hidden = existantes.length === 0;
+    boite.showModal();
+  });
+
+  boite.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const raw = (champNote?.value || '').replace(',', '.').trim();
+    if (!raw) return;
+    const val = Number(raw);
+    if (Number.isNaN(val) || val < 0 || val > 20) {
+      champNote?.focus();
+      return;
+    }
+    enregistrerNote(val);
+  });
+
+  boite.addEventListener('click', async e => {
+    if (e.target.id === 'fermer') { boite.close(); return; }
+    if (e.target.id === 'valider-note') {
+      const raw = (champNote?.value || '').replace(',', '.').trim();
+      const val = Number(raw);
+      if (!raw || Number.isNaN(val) || val < 0 || val > 20) {
+        champNote?.focus();
+        return;
+      }
+      await enregistrerNote(val);
+      return;
+    }
+    if (e.target.id === 'retirer-note') {
+      boite.close();
+      try {
+        const toutes = await tout('tentatives');
+        const aRetirer = toutes.filter(t => t.stationId === stationId);
+        for (const t of aRetirer) await supprimer('tentatives', t.id);
+        await rafraichir();
+        info.querySelector('span').textContent = 'Note retirée : station remise à faire.';
+        info.querySelector('button').hidden = true;
+        info.hidden = false;
+        clearTimeout(minuteur);
+        minuteur = setTimeout(() => info.hidden = true, 5000);
+      } catch (err) {
+        console.error(err);
+        alert('Impossible de retirer la note.');
+      }
+      return;
+    }
+    const { note } = e.target.dataset;
+    if (note === undefined || !boite.open) return;
+    const demi = boite.querySelector('#demi').checked && +note < 20;
+    await enregistrerNote(+note + (demi ? 0.5 : 0));
   });
 
   info.querySelector('button').addEventListener('click', async () => {
     info.hidden = true;
-    await supprimer('tentatives', derniere);
-    await rafraichir();
+    if (derniere != null) {
+      await supprimer('tentatives', derniere);
+      derniere = null;
+      await rafraichir();
+    }
   });
 }

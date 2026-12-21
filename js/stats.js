@@ -48,3 +48,52 @@ export function badges(tentatives, jours) {
     ['⭐', '5 notes excellentes', notes.filter(n => n > 18).length >= 5], ['💎', 'Un 20/20', notes.some(n => n >= 20)]]
     .map(([ico, nom, ok]) => ({ ico, nom, ok }));
 }
+
+// Couleur dédiée pour chaque matière (avec fallback déterministe)
+const COULEURS_MATIERES = {
+  cardiologie: '#E11D48',
+  pneumologie: '#0EA5E9',
+  neurologie: '#7C3AED',
+  pediatrie: '#F59E0B',
+  gynecologie: '#EC4899',
+  psychiatrie: '#6366F1',
+  'gastro-enterologie': '#D97706',
+  nephrologie: '#0891B2',
+  hematologie: '#DC2626',
+  endocrinologie: '#10B981',
+  infectiologie: '#16A34A',
+  dermatologie: '#FB7185',
+  rhumatologie: '#8B5CF6',
+  ophtalmologie: '#2563EB',
+  orl: '#14B8A6',
+  urologie: '#0284C7',
+  geriatrie: '#9333EA',
+  urgences: '#EF4444',
+  reanimation: '#B91C1C',
+  'sante publique': '#059669'
+};
+const PALETTE_FALLBACK = ['#E11D48', '#0EA5E9', '#7C3AED', '#F59E0B', '#EC4899', '#10B981', '#6366F1', '#14B8A6', '#D97706', '#2563EB'];
+
+export function couleurMatiere(nom) {
+  const cle = normaliser(nom || '').trim();
+  if (COULEURS_MATIERES[cle]) return COULEURS_MATIERES[cle];
+  let h = 0;
+  for (let i = 0; i < cle.length; i++) h = (h * 31 + cle.charCodeAt(i)) >>> 0;
+  return PALETTE_FALLBACK[h % PALETTE_FALLBACK.length];
+}
+
+export function moyennesParMatiere(stations) {
+  const map = new Map();
+  for (const s of stations) {
+    if (s.note == null) continue;
+    for (const m of s.matieres || []) {
+      if (!map.has(m)) map.set(m, { nom: m, somme: 0, nb: 0 });
+      const e = map.get(m);
+      e.somme += Number(s.note);
+      e.nb += 1;
+    }
+  }
+  return [...map.values()]
+    .map(e => ({ nom: e.nom, moyenne: e.somme / e.nb, nb: e.nb, couleur: couleurMatiere(e.nom) }))
+    .sort((a, b) => b.moyenne - a.moyenne || a.nom.localeCompare(b.nom, 'fr'));
+}

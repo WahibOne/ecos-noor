@@ -95,6 +95,7 @@ export async function brancherSync(rafraichir) {
     if (!session || enCours) return;
     enCours = true;
     etat.textContent = 'Synchronisation…';
+    document.documentElement.dataset.sync = 'cours';
     try {
       if (!verifier(await client.rpc('is_allowed'))) {
         await client.auth.signOut();
@@ -114,9 +115,13 @@ export async function brancherSync(rafraichir) {
         change ||= r.change;
       }
       etat.textContent = 'Synchronisé';
+      zone.hidden = true;
+      document.documentElement.dataset.sync = 'ok';
       if (change && !document.querySelector('dialog[open]')) await rafraichir();
     } catch (e) {
       console.error(e);
+      zone.hidden = !!session;
+      document.documentElement.dataset.sync = 'erreur';
       etat.textContent = `Non synchronisé : ${e.message}`;
     } finally { enCours = false; }
   }
@@ -130,7 +135,7 @@ export async function brancherSync(rafraichir) {
   for (const type of ['click', 'change']) document.addEventListener(type, e => zone.contains(e.target) || bientot());
 
   session = (await client.auth.getSession()).data.session;
-  zone.hidden = false;
+  zone.hidden = !!session;
   if (session) { localStorage.setItem('ecos-connecte', '1'); accueil.hidden = true; }
   bouton.textContent = session ? 'Synchroniser' : 'Se connecter avec Google';
   await synchroniser();
