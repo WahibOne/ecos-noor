@@ -408,7 +408,8 @@ label.ville{display:block;cursor:pointer}
 .tenues{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
 .tenues figure{margin:0;text-align:center;background:var(--lave);border-radius:12px;padding:8px 4px;font-size:.75rem}
 .tenues small{display:block;color:var(--doux)}
-.tenues .verrou svg{filter:brightness(0);opacity:.25}
+.tenues .verrou svg{filter:grayscale(1) contrast(.85);opacity:.5}
+.tenues .verrou{background:transparent;border:1px dashed var(--trait);color:var(--doux)}
 
 nav a{font-size:.55rem}
 .choix-quiz{display:block;width:100%;margin:8px 0;text-align:left;white-space:normal}

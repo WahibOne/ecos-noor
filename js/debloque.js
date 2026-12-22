@@ -49,5 +49,5 @@ export function ecranDebloque(rang, depart) {
     <h2>Déjà accessibles au départ (${deja.length})</h2>
     ${deja.map(s => bloc(s, rang, places(s.ouvertes.length) + (s.neuves ? `, dont ${s.neuves} nouvelle${s.neuves > 1 ? 's' : ''}` : ''))).join('')}
     ${sans.length ? `<p class="doux">Aucune place dans les villes choisies : ${sans.map(s => s.nom).join(', ')}.</p>` : ''}
-    <p class="doux">Repère de motivation d’après le fichier des rangs limites (après le rang 8 706), pas une prévision.</p>`;
+    <p class="doux">Repère de motivation d’après les rangs du dernier admis en 2026 (Journal officiel du 27 octobre 2026), pas une prévision.</p>`;
 }

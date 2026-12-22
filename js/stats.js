@@ -83,8 +83,8 @@ export function niveauXp(x, bareme = BAREME_DEFAUT) {
   const n = Math.floor(Math.sqrt(x / bareme.xpNiveau)) + 1, a = seuilNiveau(n, bareme), b = seuilNiveau(n + 1, bareme);
   return { n, pct: Math.round(100 * (x - a) / (b - a)), reste: b - x };
 }
-export const TITRES_NIVEAU = ['Stagiaire', 'Externe', 'Interne', 'Chef de clinique', 'Praticien', 'Professeur'];
-export const titreNiveau = n => TITRES_NIVEAU[Math.min(5, Math.floor((n - 1) / 3))];
+export const TITRES_NIVEAU = ['Stagiaire', 'Externe', 'FFI', 'Interne', 'Docteur junior', 'Jeune médecin', 'Chef de clinique', 'Praticien', 'Maître de conférences', 'Professeur'];
+export const titreNiveau = n => TITRES_NIVEAU[Math.min(TITRES_NIVEAU.length - 1, Math.floor((n - 1) / 2))];
 export function badges(tentatives, jours, { stations = [], spes = 0 } = {}) {
   const meilleures = meilleuresNotes(tentatives);
   const f = meilleures.size, notes = [...meilleures.values()];

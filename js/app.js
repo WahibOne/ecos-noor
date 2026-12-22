@@ -99,7 +99,7 @@ function blocBareme(r) {
   const phrasePaliers = [...b.paliers].reverse().map(p => `plus de ${fr(p.seuil)}/20 : +${pluriel(p.gain, 'place')}`).join(' · ') + ' · sinon : aucune place';
   const note = 14, ex = gainXp(note, true, b);
   const niveaux = [2, 3, 4].map(n => `niveau ${n} à ${fr(seuilNiveau(n, b))} XP`).join(', ');
-  const titres = TITRES_NIVEAU.map((t, i) => `${t} (${i === 5 ? 'à partir du niveau 16' : `niveaux ${3 * i + 1} à ${3 * i + 3}`})`).join(', ');
+  const titres = TITRES_NIVEAU.map((t, i) => `${t} (${i === TITRES_NIVEAU.length - 1 ? `à partir du niveau ${2 * i + 1}` : `niveaux ${2 * i + 1} et ${2 * i + 2}`})`).join(', ');
   const champ = (id, nom, val, min, max, pas = 1) =>
     `<label>${nom}<input type="number" id="${id}" min="${min}" max="${max}" step="${pas}" inputmode="decimal" value="${val}"></label>`;
   return `<section class="reglage-bloc" aria-labelledby="titre-bareme">
@@ -110,7 +110,7 @@ function blocBareme(r) {
       <ul class="explication">
         <li><b>Rang virtuel.</b> Tu pars de ${fr(rang)}. Pour chaque station, seule ta meilleure note compte : ${phrasePaliers}. Le rang est ${fr(rang)} moins le total des places gagnées (jamais moins de 1). Améliorer une note ne rapporte que la différence entre deux paliers. C’est un jeu motivant, pas une prévision de ton classement.</li>
         <li><b>XP.</b> Chaque note enregistrée rapporte ${fr(b.xpTentative)} XP, plus ${fr(b.xpParPoint)} XP par point de note (arrondi), plus ${fr(b.xpPremiere)} XP la première fois que tu fais une station. Exemple : ${note}/20 sur une nouvelle station = ${fr(b.xpTentative)} + ${fr(Math.round(note * b.xpParPoint))} + ${fr(b.xpPremiere)} = ${fr(ex)} XP.</li>
-        <li><b>Niveau.</b> Le niveau n commence à ${fr(b.xpNiveau)} × (n − 1)² XP : ${niveaux}… Le titre change tous les 3 niveaux : ${titres}.${galerie(niveauActuel)}</li>
+        <li><b>Niveau.</b> Le niveau n commence à ${fr(b.xpNiveau)} × (n − 1)² XP : ${niveaux}… Le titre change tous les 2 niveaux : ${titres}.${galerie(niveauActuel)}</li>
         <li><b>Série et badges.</b> La série compte les jours de suite où toutes les stations prévues sont faites. Les badges récompensent le nombre de stations, les séries et les notes excellentes ; ils ne sont pas réglables.</li>
       </ul>
       <h3>Places gagnées par note</h3>
