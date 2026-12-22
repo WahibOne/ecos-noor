@@ -1,1 +1,0 @@
-{"type":"module","scripts":{"test":"node --test","version":"node scripts/version.js","verifier":"node scripts/version.js --verifier"}}
