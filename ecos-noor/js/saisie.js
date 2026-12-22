@@ -1,5 +1,5 @@
 // Saisie d'une note : taper la note, toucher la grille, ou retirer la note
-import { ajouter, supprimer, lire, tout } from './db.js';
+import { ajouter, enregistrer, supprimer, lire, tout } from './db.js';
 import { jour } from './seed.js';
 import { baremeDe, gainXp } from './stats.js';
 
@@ -8,7 +8,7 @@ export function brancherSaisie(vue, rafraichir, apres) {
   const info = document.querySelector('#info');
   const champNote = boite.querySelector('#note-saisie');
   const btnRetirer = boite.querySelector('#retirer-note');
-  let stationId, derniere;
+  let stationId, derniere, ancienne, avantCorrection;
 
   async function enregistrerNote(valeur) {
     const note = Math.min(20, Math.max(0, Math.round(valeur * 100) / 100)); // deux décimales, comme DocECOS
@@ -16,7 +16,12 @@ export function brancherSaisie(vue, rafraichir, apres) {
     boite.close();
     try {
       const premiere = !(await tout('tentatives')).some(t => t.stationId === stationId);
-      derniere = await ajouter('tentatives', {
+      const corriger = ancienne && boite.querySelector('#corriger').checked;
+      avantCorrection = corriger ? ancienne : null;
+      if (corriger) {
+        await enregistrer('tentatives', { ...ancienne, note, commentaire: boite.querySelector('#commentaire').value.trim(), importee: false });
+        derniere = ancienne.id;
+      } else derniere = await ajouter('tentatives', {
         stationId, date: jour(maintenant),
         heure: maintenant.toTimeString().slice(0, 5),
         note,
@@ -24,10 +29,11 @@ export function brancherSaisie(vue, rafraichir, apres) {
       });
       await rafraichir();
       await apres(stationId);
-      const gain = gainXp(note, premiere, baremeDe(await lire('reglages', 'principal')));
+      const bareme = baremeDe(await lire('reglages', 'principal'));
+      const gain = corriger ? null : gainXp(note, premiere, bareme);
       navigator.vibrate?.(25);
       info.dataset.mode = 'note';
-      info.querySelector('span').textContent = `Note enregistrée : ${String(note).replace('.', ',')}/20 · +${gain} XP`;
+      info.querySelector('span').textContent = `Note enregistrée : ${String(note).replace('.', ',')}/20${gain == null ? ' (corrigée)' : ` · +${gain} XP`}`;
       info.querySelector('button').hidden = false;
       info.hidden = false;
       clearTimeout(info._timer);
@@ -47,6 +53,11 @@ export function brancherSaisie(vue, rafraichir, apres) {
     boite.querySelector('h2').textContent = s.titre;
     boite.querySelector('form').reset();
     if (btnRetirer) btnRetirer.hidden = existantes.length === 0;
+    ancienne = [...existantes].sort((a, b) => `${a.date} ${a.heure}`.localeCompare(`${b.date} ${b.heure}`)).at(-1);
+    boite.querySelector('#zone-corriger').hidden = !ancienne;
+    const corrige = !!(ancienne && bouton.dataset.modif);
+    boite.querySelector('#corriger').checked = corrige;
+    if (corrige) boite.querySelector('#commentaire').value = ancienne.commentaire || '';
     boite.showModal();
   });
 
@@ -104,7 +115,8 @@ export function brancherSaisie(vue, rafraichir, apres) {
     info.hidden = true;
     clearTimeout(info._timer);
     if (derniere != null) {
-      await supprimer('tentatives', derniere);
+      if (avantCorrection) await enregistrer('tentatives', avantCorrection);
+      else await supprimer('tentatives', derniere);
       derniere = null;
       await rafraichir();
     }

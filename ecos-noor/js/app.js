@@ -8,9 +8,12 @@ import { brancherExport, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
 import { brancherSaisie } from './saisie.js';
 import { brancherSync } from './sync.js';
+import { ecranQuiz, brancherRevision } from './revision.js';
+import { perso, rangTenue, galerie } from './perso.js';
+import { ecranDebloque, brancherDebloque } from './debloque.js';
 import { ecranSemaine, brancherSemaine } from './semaine.js';
 
-const TITRES = { aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
+const TITRES = { quiz: 'Quiz', debloque: 'Débloquer spé/villes', aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
 let avancesOuvert = false;
@@ -49,11 +52,12 @@ function carte(s, saisir, retirable = false) {
   const btnRetirer = retirable && !s.faite
     ? `<button type="button" class="retirer-jour" data-id="${echapper(s.id)}" aria-label="Retirer ${echapper(s.titre)} de la journée">Retirer</button>`
     : '';
-  const btnAction = saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}">${saisir === 'fiche' ? 'Mes notes' : 'Noter'}</button>` : '';
-  const boutons = btnRetirer && btnAction ? `<div class="actions-carte">${btnRetirer}${btnAction}</div>` : (btnRetirer || btnAction);
+  const btnAction = saisir ? `<button class="${saisir}" data-id="${echapper(s.id)}"${saisir === 'saisir' && s.note != null ? ' data-modif="1"' : ''}>${saisir === 'fiche' ? 'Mes notes' : s.note == null ? 'Noter' : 'Modifier la note'}</button>` : '';
+  const btnNote = saisir === 'saisir' ? '' : `<button class="saisir" data-id="${echapper(s.id)}"${s.note == null ? '' : ' data-modif="1"'}>${s.note == null ? 'Noter' : 'Modifier la note'}</button>`;
+  const boutons = btnNote ? `<div class="actions-carte">${btnAction}${btnNote}</div>` : btnRetirer && btnAction ? `<div class="actions-carte">${btnRetirer}${btnAction}</div>` : (btnRetirer || btnAction);
   return `<li class="station${s.faite ? ' faite' : ''}" style="--c:var(--${cle})">${titre}
     <span class="doux">${echapper(s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`).join(', '))}</span>
-    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div>${boutons}</div></li>`;
+    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div><div class="actions-carte"><button type="button" class="revision" data-id="${echapper(s.id)}">Fiche</button></div>${boutons}</div></li>`;
 }
 const liste = (l, saisir, retirable) => l.length ? `<ul>${l.map(s => carte(s, saisir, retirable)).join('')}</ul>` : '<p class="doux">Aucune station ici.</p>';
 
@@ -95,7 +99,7 @@ function blocBareme(r) {
   const phrasePaliers = [...b.paliers].reverse().map(p => `plus de ${fr(p.seuil)}/20 : +${pluriel(p.gain, 'place')}`).join(' · ') + ' · sinon : aucune place';
   const note = 14, ex = gainXp(note, true, b);
   const niveaux = [2, 3, 4].map(n => `niveau ${n} à ${fr(seuilNiveau(n, b))} XP`).join(', ');
-  const titres = TITRES_NIVEAU.map((t, i) => `${t} (${i === 5 ? 'à partir du niveau 16' : `niveaux ${3 * i + 1} à ${3 * i + 3}`})`).join(', ');
+  const titres = TITRES_NIVEAU.map((t, i) => `${t} (${i === TITRES_NIVEAU.length - 1 ? `à partir du niveau ${2 * i + 1}` : `niveaux ${2 * i + 1} et ${2 * i + 2}`})`).join(', ');
   const champ = (id, nom, val, min, max, pas = 1) =>
     `<label>${nom}<input type="number" id="${id}" min="${min}" max="${max}" step="${pas}" inputmode="decimal" value="${val}"></label>`;
   return `<section class="reglage-bloc" aria-labelledby="titre-bareme">
@@ -106,7 +110,7 @@ function blocBareme(r) {
       <ul class="explication">
         <li><b>Rang virtuel.</b> Tu pars de ${fr(rang)}. Pour chaque station, seule ta meilleure note compte : ${phrasePaliers}. Le rang est ${fr(rang)} moins le total des places gagnées (jamais moins de 1). Améliorer une note ne rapporte que la différence entre deux paliers. C’est un jeu motivant, pas une prévision de ton classement.</li>
         <li><b>XP.</b> Chaque note enregistrée rapporte ${fr(b.xpTentative)} XP, plus ${fr(b.xpParPoint)} XP par point de note (arrondi), plus ${fr(b.xpPremiere)} XP la première fois que tu fais une station. Exemple : ${note}/20 sur une nouvelle station = ${fr(b.xpTentative)} + ${fr(Math.round(note * b.xpParPoint))} + ${fr(b.xpPremiere)} = ${fr(ex)} XP.</li>
-        <li><b>Niveau.</b> Le niveau n commence à ${fr(b.xpNiveau)} × (n − 1)² XP : ${niveaux}… Le titre change tous les 3 niveaux : ${titres}.</li>
+        <li><b>Niveau.</b> Le niveau n commence à ${fr(b.xpNiveau)} × (n − 1)² XP : ${niveaux}… Le titre change tous les 2 niveaux : ${titres}.${galerie(niveauActuel)}</li>
         <li><b>Série et badges.</b> La série compte les jours de suite où toutes les stations prévues sont faites. Les badges récompensent le nombre de stations, les séries et les notes excellentes ; ils ne sont pas réglables.</li>
       </ul>
       <h3>Places gagnées par note</h3>
@@ -126,9 +130,21 @@ function blocBareme(r) {
     </section>`;
 }
 
+let niveauActuel = 1;
+let vuJour = null; // jour affiché dans « Aujourd’hui » (null = aujourd’hui)
+
 const ECRANS = {
+  quiz: ecranQuiz,
+  debloque: d => ecranDebloque(places(d.tentatives, d.reglages.rangDepart, baremeDe(d.reglages)), Number(d.reglages.rangDepart)),
   aujourdhui: d => {
     const auj = jour();
+    const debut = d.reglages.dateDepart && d.reglages.dateDepart < auj ? d.reglages.dateDepart : auj;
+    const vu = vuJour || auj;
+    const barre = `<div class="barre-jour"><button type="button" data-jn="-1" aria-label="Jour précédent"${vu <= debut ? ' disabled' : ''}>‹</button><h2>${dateLongue(vu)}</h2><button type="button" data-jn="1" aria-label="Jour suivant"${vu >= d.reglages.dateEcos ? ' disabled' : ''}>›</button></div>${vu === auj ? '' : '<p class="retour-jour"><button type="button" data-jn="0">Revenir à aujourd’hui</button></p>'}`;
+    if (vu !== auj) {
+      const jourVu = d.affectations.filter(a => a.date === vu).map(a => d.parId.get(a.stationId)).filter(Boolean);
+      return barre + (jourVu.length ? liste(jourVu, 'saisir') : `<p class="doux">${vu === d.reglages.dateEcos ? 'Jour des ECOS 🎓' : 'Aucune station ce jour.'}</p>`);
+    }
     const l = d.affectations.filter(a => a.date === auj).map(a => d.parId.get(a.stationId)).filter(Boolean);
     const n = l.filter(s => s.faite).length;
     const sr = serie(auj, d.affectations, d.tentatives, d.reglages);
@@ -152,7 +168,7 @@ const ECRANS = {
           : l.length
             ? jauge + `<ul>${l.map(s => carte(s, 'saisir', true)).join('')}${carteAjout}</ul>`
             : `<p class="doux">Aucune station ici.</p>${blocAjoutSeul}`;
-    return `<h2>${dateLongue(auj)}</h2>` + alerteRetard + blocListe;
+    return barre + alerteRetard + blocListe;
   },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
   stations: d => ecranStations(d, { echapper, liste }),
@@ -242,8 +258,9 @@ async function afficher() {
   document.querySelector('#compte').textContent = restant > 0 ? `ECOS dans ${restant} jours` : '';
   {
     const bareme = baremeDe(d.reglages), x = xp(d.tentatives, bareme), nv = niveauXp(x, bareme);
+    niveauActuel = nv.n;
     const rangActuel = places(d.tentatives, d.reglages.rangDepart, bareme);
-    document.querySelector('#rang').innerHTML = `<span class="niv" aria-hidden="true">${nv.n}</span><span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${rangActuel.toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - rangActuel).toLocaleString('fr-FR')}</small></span>`;
+    document.querySelector('#rang').innerHTML = `${perso(rangTenue(nv.n))}<span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${rangActuel.toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - rangActuel).toLocaleString('fr-FR')}</small></span>`;
   }
   vue.innerHTML = (nom !== 'aujourdhui' ? '' : d.stations.length ? '' : '<p class="alerte">Commencez par <a href="#reglages">importer vos stations</a>.</p>') +
     ECRANS[nom](d);
@@ -502,3 +519,28 @@ vue.addEventListener('click', e => {
     majTheme();
   }
 });
+
+// Navigation jour par jour : flèches ou glissement dans « Aujourd’hui »
+const changerJour = n => {
+  const b = vue.querySelector(`[data-jn="${n}"]`);
+  if (!b || b.disabled) return;
+  const d = new Date(`${vuJour || jour()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  const cible = d.toISOString().slice(0, 10);
+  vuJour = n && cible !== jour() ? cible : null;
+  afficher();
+};
+vue.addEventListener('click', e => {
+  const b = e.target.closest('[data-jn]');
+  if (b) changerJour(+b.dataset.jn);
+});
+let depart = null;
+vue.addEventListener('touchstart', e => depart = [e.touches[0].clientX, e.touches[0].clientY], { passive: true });
+vue.addEventListener('touchend', e => {
+  if (!depart || !vue.querySelector('.barre-jour')) return;
+  const dx = e.changedTouches[0].clientX - depart[0], dy = e.changedTouches[0].clientY - depart[1];
+  if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) changerJour(dx < 0 ? 1 : -1);
+});
+addEventListener('hashchange', () => { if (vuJour) { vuJour = null; afficher(); } });
+brancherDebloque(vue, afficher);
+brancherRevision(vue);

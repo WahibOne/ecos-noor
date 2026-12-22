@@ -1,4 +1,5 @@
 // Avancement, série, places virtuelles, graphique d'évolution, ordre des matières et célébrations
+import { analyser } from './debloque.js';
 import { tout, lire, enregistrer } from './db.js';
 import { baremeDe, places, serie, atteint, badges, couleurMatiere, moyennesParMatiere, meilleuresNotes } from './stats.js';
 import { plus } from './planning.js';
@@ -62,7 +63,7 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
       ${titreHtml}
       <div class="station-matiere-meta">
         <span class="puce puce-type" style="--c:var(--${echapper(s.type)})">${echapper(s.type)}</span>
-        <span class="puce puce-note" style="--c:var(--${cle})">${libelleNote}</span>
+        <button type="button" class="puce puce-note saisir" style="--c:var(--${cle})" data-id="${echapper(s.id)}"${note == null ? '' : ' data-modif="1"'} aria-label="Noter ${echapper(s.titre)}">${libelleNote} ✎</button>
       </div>
     </li>`;
   };
@@ -108,7 +109,7 @@ export function ecranProgression({ stations, tentatives, affectations, reglages 
     <dt>Places virtuelles</dt><dd>${rangActuel.toLocaleString('fr-FR')} <small class="gain-places">(+${gain.toLocaleString('fr-FR')})</small></dd></dl>
     <h2>Évolution des notes</h2>${graphiqueNotes(tentatives)}
     <h2>Moyenne par matière</h2>${blocMoyennes}
-    <h2>Badges</h2><div class="badges">${badges(tentatives, sr).map(b => `<span class="badge${b.ok ? ' ok' : ''}"><span aria-hidden="true">${b.ico}</span>${b.nom}<small class="doux">${b.ok ? 'Débloqué' : 'À débloquer'}</small></span>`).join('')}</div>
+    <h2>Badges</h2><div class="badges">${badges(tentatives, sr, { stations, spes: analyser(places(tentatives, reglages.rangDepart, baremeDe(reglages)), Number(reglages.rangDepart)).filter(s => s.nouvelle).length }).map(b => `<span class="badge${b.ok ? ' ok' : ''}"><span aria-hidden="true">${b.ico}</span>${b.nom}<small class="doux">${b.ok ? 'Débloqué' : 'À débloquer'}</small></span>`).join('')}</div>
     <p class="doux"><strong>C'est un jeu, pas une prévision de classement.</strong> <a href="#reglages">Comment sont calculés le niveau, l'XP et le rang ?</a></p>
     <h2>Avancement global</h2>${barre('Stations faites', stations)}
     <h2>Par type</h2>${['PS', 'SS', 'PSS'].map(t => barre(t, stations.filter(s => s.type === t))).join('')}
