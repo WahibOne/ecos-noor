@@ -61,7 +61,7 @@ async function synchroniserReglages(t, base, locaux, serveur) {
 async function synchroniserTable(t, base) {
   const serveur = (await lireTable(t.nom, t.ordre)).map(r => t.versLigne(t.versLocal(r)));
   let locaux = await tout(t.nom);
-  if (t.nom === 'reglages') locaux = locaux.filter(o => PARTAGES.includes(o.cle));
+  if (t.nom === 'reglages') locaux = locaux.filter(o => PARTAGES.includes(o.cle) || o.cle.startsWith('fiche:'));
   // Première connexion de cet appareil : si le serveur a des données, elles remplacent celles de l'appareil
   if (!base && serveur.length) {
     const aRemplacer = t.nom === 'reglages' ? new Set(serveur.map(r => r.cle)) : null;

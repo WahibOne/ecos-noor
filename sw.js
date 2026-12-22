@@ -1,9 +1,9 @@
 // Les fichiers se mettent à jour tout seuls (réseau d'abord) : pas de numéro de version à changer.
 // Ajoute simplement tout nouveau fichier à la liste FICHIERS pour qu'il soit aussi disponible hors ligne.
 const PREFIXE = 'ecos-noor-';
-const CACHE = PREFIXE + 'v99f808cf';
+const CACHE = PREFIXE + 'v484ac3b6';
 const FICHIERS = ['./', './index.html', './manifest.webmanifest', './css/style.css',
-  './js/app.js', './js/db.js', './js/seed.js', './js/planning.js', './js/export.js', './js/stats.js', './js/stations.js', './js/progression.js', './js/saisie.js', './js/semaine.js', './js/import.js', './js/sync.js', './js/fusion.js', './js/debloque.js', './js/rangs.js', './js/vendor/supabase.js', './js/vendor/jszip.min.js',
+  './js/app.js', './js/db.js', './js/seed.js', './js/planning.js', './js/export.js', './js/stats.js', './js/stations.js', './js/progression.js', './js/saisie.js', './js/semaine.js', './js/import.js', './js/sync.js', './js/fusion.js', './js/debloque.js', './js/perso.js', './js/revision.js', './js/rangs.js', './js/vendor/supabase.js', './js/vendor/jszip.min.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
   './icons/matieres/anapath-genetique.svg', './icons/matieres/cardiologie.svg', './icons/matieres/dermatologie.svg', './icons/matieres/divers.svg', './icons/matieres/endoc-nutri.svg', './icons/matieres/geriatrie.svg', './icons/matieres/gynecologie.svg', './icons/matieres/hge.svg', './icons/matieres/imagerie.svg', './icons/matieres/infectiologie.svg', './icons/matieres/nephrologie.svg', './icons/matieres/neurologie.svg', './icons/matieres/onco-hemato-mi.svg', './icons/matieres/ophtalmologie.svg', './icons/matieres/orl-cmf.svg', './icons/matieres/pediatrie.svg', './icons/matieres/pneumologie.svg', './icons/matieres/psychiatrie.svg', './icons/matieres/rhumato-ortho-mpr.svg', './icons/matieres/sp-ml-mt.svg', './icons/matieres/urgence-vitale-are.svg', './icons/matieres/urologie.svg'];
 

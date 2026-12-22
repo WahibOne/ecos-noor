@@ -85,12 +85,19 @@ export function niveauXp(x, bareme = BAREME_DEFAUT) {
 }
 export const TITRES_NIVEAU = ['Stagiaire', 'Externe', 'Interne', 'Chef de clinique', 'Praticien', 'Professeur'];
 export const titreNiveau = n => TITRES_NIVEAU[Math.min(5, Math.floor((n - 1) / 3))];
-export function badges(tentatives, jours) {
+export function badges(tentatives, jours, { stations = [], spes = 0 } = {}) {
   const meilleures = meilleuresNotes(tentatives);
   const f = meilleures.size, notes = [...meilleures.values()];
   return [['🌱', 'Première station', f >= 1], ['📚', '10 stations', f >= 10], ['🎯', '50 stations', f >= 50], ['🏛️', '100 stations', f >= 100],
     ['🔥', '3 jours de suite', jours >= 3], ['⚡', '7 jours de suite', jours >= 7], ['👑', '30 jours de suite', jours >= 30],
-    ['⭐', '5 notes excellentes', notes.filter(n => n > 18).length >= 5], ['💎', 'Un 20/20', notes.some(n => n >= 20)]]
+    ['⭐', '5 notes excellentes', notes.filter(n => n > 18).length >= 5], ['💎', 'Un 20/20', notes.some(n => n >= 20)],
+    ['🧗', '200 stations', f >= 200], ['🔁', '100 essais', tentatives.length >= 100], ['🌋', '14 jours de suite', jours >= 14], ['🗿', '60 jours de suite', jours >= 60],
+    ['🌟', '25 notes excellentes', notes.filter(n => n > 18).length >= 25],
+    ['📈', '+5 points sur une station', tentatives.some(t => !t.importee && tentatives.some(u => u.stationId === t.stationId && `${u.date} ${u.heure}` < `${t.date} ${t.heure}` && t.note - u.note >= 5))],
+    ['🏃', '10 stations en un jour', Object.values(tentatives.filter(t => !t.importee).reduce((c, t) => (c[t.date] = (c[t.date] || 0) + 1, c), {})).some(n => n >= 10)],
+    ...[500, 1000, 3000].map(p => ['🏆', `${p} places gagnées`, 7000 - places(tentatives, 7000) >= p]),
+    ...[...new Set(stations.flatMap(s => s.matieres))].sort().map(m => ['🧩', `${m} terminée`, stations.filter(s => s.matieres.includes(m)).every(s => meilleures.has(s.id))]),
+    ...[1, 5, 15].map(n => ['🔓', `${n} spé${n > 1 ? 's' : ''} débloquée${n > 1 ? 's' : ''}`, spes >= n])]
     .map(([ico, nom, ok]) => ({ ico, nom, ok }));
 }
 
