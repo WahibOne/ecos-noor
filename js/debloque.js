@@ -1,19 +1,36 @@
 import { VILLES, SPECIALITES } from './rangs.js';
+import { normaliser } from './stats.js';
 
 const fr = n => n.toLocaleString('fr-FR');
 const places = n => `${n} ville${n > 1 ? 's' : ''}`;
 
 // Une ville est débloquée si son dernier rang admis est au moins égal au rang virtuel.
-let ouvert = false;
 const CLE = 'debloque-villes';
 let choix = [];
 try { choix = JSON.parse(localStorage.getItem(CLE) || '[]').filter(v => VILLES.includes(v)); } catch {}
+let onglet = null; // null : premier onglet non vide
+let recherche = '';
+let rangs = [0, 0]; // [rang virtuel, rang de départ] de l’écran affiché
 
-export function brancherDebloque(vue, rafraichir) {
-  const garder = liste => { choix = liste; try { localStorage.setItem(CLE, JSON.stringify(choix)); } catch {} rafraichir(); };
-  vue.addEventListener('toggle', e => { if (e.target.id === 'filtre-villes') ouvert = e.target.open; }, true);
-  vue.addEventListener('change', e => { if (e.target.matches('.filtre-ville')) garder([...vue.querySelectorAll('.filtre-ville:checked')].map(c => c.value)); });
-  vue.addEventListener('click', e => { if (e.target.id === 'toutes-villes') garder([]); });
+// Puces, onglets et recherche ne redessinent que la liste : le défilement et la saisie sont conservés
+export function brancherDebloque(vue) {
+  const majListe = () => { vue.querySelector('#spes').innerHTML = listeSpes(...rangs); };
+  vue.addEventListener('input', e => { if (e.target.id === 'cherche-spe') { recherche = e.target.value; majListe(); } });
+  vue.addEventListener('click', e => {
+    const o = e.target.closest('[data-onglet]'), v = e.target.closest('[data-ville]');
+    if (o) {
+      onglet = o.dataset.onglet;
+      majListe();
+      vue.querySelector(`[data-onglet="${onglet}"]`).focus();
+    }
+    if (v) {
+      const ville = v.dataset.ville;
+      choix = !ville ? [] : choix.includes(ville) ? choix.filter(x => x !== ville) : [...choix, ville];
+      try { localStorage.setItem(CLE, JSON.stringify(choix)); } catch {}
+      vue.querySelectorAll('[data-ville]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ville ? choix.includes(b.dataset.ville) : !choix.length)));
+      majListe();
+    }
+  });
 }
 
 export function analyser(rang, depart, filtre = []) {
@@ -32,22 +49,27 @@ const carteVille = (v, rang) => v.limite >= rang
   : `<div class="ville verrou">${v.ville}<small>encore ${fr(rang - v.limite)} places</small></div>`;
 const bloc = (s, rang, detail, verrou) => `<details class="spe${verrou ? ' verrou' : ''}" data-code="${s.code}"><summary>${tete(s, detail)}</summary><div class="villes">${s.villes.map(v => carteVille(v, rang)).join('')}</div></details>`;
 
+function listeSpes(rang, depart) {
+  const q = normaliser(recherche).trim();
+  const tout = analyser(rang, depart, choix).filter(s => normaliser(s.nom).includes(q));
+  const groupes = [
+    ['nouvelles', 'Nouvelles', tout.filter(s => s.nouvelle).sort((a, b) => b.max - a.max),
+      s => bloc(s, rang, places(s.ouvertes.length))],
+    ['avenir', 'À débloquer', tout.filter(s => s.max > 0 && s.max < rang).sort((a, b) => b.max - a.max),
+      s => bloc(s, rang, `encore ${fr(rang - s.max)} places`, true)],
+    ['deja', 'Déjà accessibles', tout.filter(s => s.max >= depart).sort((a, b) => b.neuves - a.neuves || a.nom.localeCompare(b.nom, 'fr')),
+      s => bloc(s, rang, places(s.ouvertes.length) + (s.neuves ? ` · +${s.neuves}` : ''))]
+  ];
+  const actif = groupes.find(g => g[0] === onglet) || groupes.find(g => g[2].length) || groupes[0];
+  return `<div class="onglets-spes">${groupes.map(g => `<button type="button" data-onglet="${g[0]}" aria-pressed="${g === actif}">${g[1]} <b>${g[2].length}</b></button>`).join('')}</div>
+    <div class="liste-spes">${actif[2].map(actif[3]).join('') || '<p class="doux">Rien ici.</p>'}</div>`;
+}
+
 export function ecranDebloque(rang, depart) {
-  const tout = analyser(rang, depart, choix);
-  const sans = tout.filter(s => !s.max);
-  const filtre = `<details id="filtre-villes" class="spe"${ouvert ? ' open' : ''}><summary><span><b>Filtrer par ville</b><small>${choix.join(', ') || 'Toutes les villes'}</small></span></summary>
-    <div class="villes">${[...VILLES].sort((a, b) => a.localeCompare(b, 'fr')).map(v => `<label class="ville"><input type="checkbox" class="filtre-ville" value="${v}"${choix.includes(v) ? ' checked' : ''}> ${v}</label>`).join('')}</div>
-    ${choix.length ? '<p><button type="button" id="toutes-villes">Toutes les villes</button></p>' : ''}</details>`;
-  const nouvelles = tout.filter(s => s.nouvelle).sort((a, b) => b.max - a.max);
-  const deja = tout.filter(s => s.max >= depart).sort((a, b) => b.neuves - a.neuves || a.nom.localeCompare(b.nom, 'fr'));
-  const aVenir = tout.filter(s => s.max > 0 && s.max < rang).sort((a, b) => b.max - a.max);
-  return `<p class="doux">Avec ton rang virtuel de <b>${fr(rang)}</b> (départ ${fr(depart)}). Touche une spécialité, puis une ville.</p>
-    ${filtre}
-    <h2>Nouvelles spécialités débloquées (${nouvelles.length})</h2>
-    ${nouvelles.map(s => bloc(s, rang, places(s.ouvertes.length))).join('') || '<p class="doux">Pas encore de nouvelle spécialité. Note des stations pour gagner des places.</p>'}
-    ${aVenir.length ? `<h2>À débloquer (${aVenir.length})</h2>${aVenir.map(s => bloc(s, rang, `encore ${fr(rang - s.max)} places à gagner`, true)).join('')}` : ''}
-    <h2>Déjà accessibles au départ (${deja.length})</h2>
-    ${deja.map(s => bloc(s, rang, places(s.ouvertes.length) + (s.neuves ? `, dont ${s.neuves} nouvelle${s.neuves > 1 ? 's' : ''}` : ''))).join('')}
-    ${sans.length ? `<p class="doux">Aucune place dans les villes choisies : ${sans.map(s => s.nom).join(', ')}.</p>` : ''}
-    <p class="doux">Repère de motivation d’après les rangs du dernier admis en 2026 (Journal officiel du 27 octobre 2026), pas une prévision.</p>`;
+  rangs = [rang, depart];
+  const puce = (ville, nom, actif) => `<button type="button" data-ville="${ville}" aria-pressed="${actif}">${nom}</button>`;
+  return `<input type="search" id="cherche-spe" placeholder="Chercher une spécialité" aria-label="Chercher une spécialité" value="${recherche.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">
+    <div class="puces-villes" role="group" aria-label="Filtrer par ville">${puce('', 'Toutes', !choix.length)}${[...VILLES].sort((a, b) => a.localeCompare(b, 'fr')).map(v => puce(v, v, choix.includes(v))).join('')}</div>
+    <div id="spes">${listeSpes(rang, depart)}</div>
+    <p class="doux">Rangs 2026 (JO du 27/10/2026)</p>`;
 }

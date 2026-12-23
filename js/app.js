@@ -1,22 +1,25 @@
 import { planifier, signature, migrerJoursLibres, capacite } from './planning.js';
+import { chrono } from './essais.js';
 import { supprimerDemo, ouvrir, tout, lire, enregistrer, supprimer, remplacerPlanning } from './db.js';
 import { jour } from './seed.js';
 import { ecranStations, brancherStations } from './stations.js';
-import { places, serie, xp, niveauXp, titreNiveau, couleurMatiere, baremeDe, gainXp, seuilNiveau, TITRES_NIVEAU } from './stats.js';
-import { ecranProgression, brancherProgression, feter } from './progression.js';
+import { places, serie, xp, niveauXp, titreNiveau, couleurMatiere, meilleuresNotes, gainPlaces, baremeDe } from './stats.js';
+import { ecranProgression, ecranBadges, brancherProgression, feter } from './progression.js';
+import { monterGraphique } from './graphique.js';
 import { brancherExport, BLOC_SAUVEGARDE } from './export.js';
 import { preparer, valider } from './import.js';
 import { brancherSaisie } from './saisie.js';
-import { brancherSync } from './sync.js';
+import { brancherSync, etatCompte } from './sync.js';
 import { ecranQuiz, brancherRevision } from './revision.js';
-import { perso, rangTenue, galerie } from './perso.js';
+import { perso, rangTenue, parcours } from './perso.js';
 import { ecranDebloque, brancherDebloque } from './debloque.js';
 import { ecranSemaine, brancherSemaine } from './semaine.js';
 
-const TITRES = { quiz: 'Quiz', debloque: 'Débloquer spé/villes', aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progression', reglages: 'Réglages' };
+const TITRES = { quiz: 'Quiz', 'progression/debloque': 'Progrès', 'progression/badges': 'Progrès', aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progrès', reglages: 'Réglages' };
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
-let avancesOuvert = false;
+let expertsOuvert = false;
+let aideOuverte = false;
 
 // Thème clair / sombre : bouton déplacé dans Réglages
 const racine = document.documentElement;
@@ -82,8 +85,8 @@ async function donnees() {
   const plan = await actualiser();
   const [stations, tentatives, affectations, reglages] = await Promise.all(
     [tout('stations'), tout('tentatives'), tout('affectations'), lire('reglages', 'principal')]);
-  // La dernière tentative (date puis id) donne la note affichée
-  tentatives.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  // La dernière tentative (date, heure, puis id) donne la note affichée
+  tentatives.sort(chrono);
   const notes = new Map(tentatives.map(t => [t.stationId, t.note]));
   const duJour = new Set(tentatives.filter(t => t.date === jour() && !t.importee).map(t => t.stationId));
   stations.forEach(s => { s.note = notes.get(s.id); s.faite = duJour.has(s.id); });
@@ -91,31 +94,16 @@ async function donnees() {
   return { plan, tentatives, stations, affectations, reglages, parId: new Map(stations.map(s => [s.id, s])) };
 }
 
-// Réglages > Niveaux, XP et rang : explication toujours à jour avec le barème, et champs pour le modifier
-const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+// Réglages experts : champs du barème (l’explication est dans Progrès > Rang et spés)
 function blocBareme(r) {
-  const b = baremeDe(r), rang = Number(r.rangDepart) || 0;
-  const fr = n => Number(n).toLocaleString('fr-FR');
-  const phrasePaliers = [...b.paliers].reverse().map(p => `plus de ${fr(p.seuil)}/20 : +${pluriel(p.gain, 'place')}`).join(' · ') + ' · sinon : aucune place';
-  const note = 14, ex = gainXp(note, true, b);
-  const niveaux = [2, 3, 4].map(n => `niveau ${n} à ${fr(seuilNiveau(n, b))} XP`).join(', ');
-  const titres = TITRES_NIVEAU.map((t, i) => `${t} (${i === TITRES_NIVEAU.length - 1 ? `à partir du niveau ${2 * i + 1}` : `niveaux ${2 * i + 1} et ${2 * i + 2}`})`).join(', ');
+  const b = baremeDe(r);
   const champ = (id, nom, val, min, max, pas = 1) =>
     `<label>${nom}<input type="number" id="${id}" min="${min}" max="${max}" step="${pas}" inputmode="decimal" value="${val}"></label>`;
-  return `<section class="reglage-bloc" aria-labelledby="titre-bareme">
-      <div class="reglage-bloc-entete">
-        <h2 id="titre-bareme">Niveaux, XP et rang</h2>
-        <p class="doux">Comment le jeu calcule ta progression, et comment l’ajuster.</p>
-      </div>
-      <ul class="explication">
-        <li><b>Rang virtuel.</b> Tu pars de ${fr(rang)}. Pour chaque station, seule ta meilleure note compte : ${phrasePaliers}. Le rang est ${fr(rang)} moins le total des places gagnées (jamais moins de 1). Améliorer une note ne rapporte que la différence entre deux paliers. C’est un jeu motivant, pas une prévision de ton classement.</li>
-        <li><b>XP.</b> Chaque note enregistrée rapporte ${fr(b.xpTentative)} XP, plus ${fr(b.xpParPoint)} XP par point de note (arrondi), plus ${fr(b.xpPremiere)} XP la première fois que tu fais une station. Exemple : ${note}/20 sur une nouvelle station = ${fr(b.xpTentative)} + ${fr(Math.round(note * b.xpParPoint))} + ${fr(b.xpPremiere)} = ${fr(ex)} XP.</li>
-        <li><b>Niveau.</b> Le niveau n commence à ${fr(b.xpNiveau)} × (n − 1)² XP : ${niveaux}… Le titre change tous les 2 niveaux : ${titres}.${galerie(niveauActuel)}</li>
-        <li><b>Série et badges.</b> La série compte les jours de suite où toutes les stations prévues sont faites. Les badges récompensent le nombre de stations, les séries et les notes excellentes ; ils ne sont pas réglables.</li>
-      </ul>
+  return `<details id="reglages-experts" class="experts"${expertsOuvert ? ' open' : ''}>
+      <summary><span class="avances-titre"><strong>Réglages experts</strong><small class="doux">Barème des places et de l’XP</small></span></summary>
+      <p><a href="#progression/debloque">Voir mon parcours et le rang →</a></p>
       <h3>Places gagnées par note</h3>
       ${b.paliers.map((p, i) => `<div class="reglage-grille">${champ(`bareme-seuil-${i}`, 'Note supérieure à', p.seuil, 0, 20, 0.5)}${champ(`bareme-gain-${i}`, 'Places gagnées', p.gain, 0, 1000)}</div>`).join('')}
-      <div class="reglage-grille">${champ('rangDepart', 'Rang de départ', rang, 1, 100000)}</div>
       <h3>XP et niveaux</h3>
       <div class="reglage-grille">
         ${champ('bareme-xpTentative', 'XP par note enregistrée', b.xpTentative, 0, 1000)}
@@ -127,15 +115,44 @@ function blocBareme(r) {
         <button type="button" id="sauver-bareme">Enregistrer le barème</button>
         <button type="button" id="defaut-bareme" class="secondaire">Rétablir les valeurs par défaut</button>
       </div>
-    </section>`;
+    </details>`;
 }
 
-let niveauActuel = 1;
+const sousOnglets = actif => `<div class="sous-onglets">${[['progression', 'Statistiques'], ['progression/debloque', 'Rang et spés'], ['progression/badges', 'Badges']]
+  .map(([h, nom]) => `<a href="#${h}"${h === actif ? ' aria-current="page"' : ''}>${nom}</a>`).join('')}</div>`;
+
+function resume({ tentatives, reglages }) {
+  const bareme = baremeDe(reglages), total = xp(tentatives, bareme), rang = places(tentatives, reglages.rangDepart, bareme);
+  return { total, nv: niveauXp(total, bareme), rang, gain: Math.max(0, reglages.rangDepart - rang) };
+}
+const nombreFr = n => n.toLocaleString('fr-FR');
+function carteXp(d) {
+  const { total, nv, rang, gain } = resume(d);
+  return `<section class="carte-xp" aria-label="Niveau et rang">${perso(rangTenue(nv.n))}<div class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${nombreFr(total)} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></div><p class="place">🏆 rang virtuel<b>${nombreFr(rang)}</b><span class="gain-places">+${nombreFr(gain)}</span></p></section>`;
+}
+
+// Une carte par palier du barème réel, puis l’aide repliée (5 lignes)
+function blocJeu(d) {
+  const b = baremeDe(d.reglages), { nv } = resume(d);
+  const fr = n => Number(n).toLocaleString('fr-FR');
+  const points = b.xpParPoint === 1 ? 'la note' : `${fr(b.xpParPoint)} × la note`;
+  return `${parcours(nv.n)}
+    <div class="gains">${b.paliers.map(p => `<p><small>note &gt; ${fr(p.seuil)}</small><b>+${fr(p.gain)}</b><small>place${p.gain > 1 ? 's' : ''}</small></p>`).join('')}</div>
+    <div class="aide-jeu"><details id="aide-jeu"${aideOuverte ? ' open' : ''}><summary>Comment ça marche ?</summary><ul>
+      <li>Rang = départ − places gagnées.</li>
+      <li>Par station, ta meilleure note compte.</li>
+      <li>XP : ${fr(b.xpTentative)} + ${points} + ${fr(b.xpPremiere)} la 1re fois.</li>
+      <li>Niveau n dès ${fr(b.xpNiveau)} × (n − 1)² XP.</li>
+      <li><a href="#reglages" data-experts>Modifier le barème</a></li>
+    </ul></details><span class="doux">Jeu, pas une prévision</span></div>`;
+}
+
 let vuJour = null; // jour affiché dans « Aujourd’hui » (null = aujourd’hui)
 
 const ECRANS = {
   quiz: ecranQuiz,
-  debloque: d => ecranDebloque(places(d.tentatives, d.reglages.rangDepart, baremeDe(d.reglages)), Number(d.reglages.rangDepart)),
+  'progression/debloque': d => sousOnglets('progression/debloque') + carteXp(d) + blocJeu(d) +
+    ecranDebloque(places(d.tentatives, d.reglages.rangDepart, baremeDe(d.reglages)), Number(d.reglages.rangDepart)),
   aujourdhui: d => {
     const auj = jour();
     const debut = d.reglages.dateDepart && d.reglages.dateDepart < auj ? d.reglages.dateDepart : auj;
@@ -172,19 +189,22 @@ const ECRANS = {
   },
   planning: d => ecranSemaine(d, { echapper, dateLongue, liste }),
   stations: d => ecranStations(d, { echapper, liste }),
-  progression: d => ecranProgression(d, { echapper }),
-  reglages: ({ reglages: r, plan, stations }) => {
+  progression: d => sousOnglets('progression') + ecranProgression(d, { echapper }),
+  'progression/badges': d => sousOnglets('progression/badges') + ecranBadges(d),
+  reglages: ({ reglages: r, plan, stations, tentatives }) => {
     const auj = jour();
     const nombre = (id, nom) => `<label>${nom}<input type="number" id="${id}" min="0" max="50" value="${r[id]}"></label>`;
-    const syncEtat = document.documentElement.dataset.sync;
-    const syncLabel = syncEtat === 'ok' ? 'À jour' : syncEtat === 'cours' ? 'Synchronisation…' : syncEtat === 'erreur' ? 'Erreur' : 'En attente';
+    const syncLabel = { ok: 'À jour', cours: 'Synchronisation…', erreur: 'Erreur' }[document.documentElement.dataset.sync] || 'En attente';
+    const { email } = etatCompte();
     const hasDemo = stations.some(s => s.id.startsWith('demo-'));
-    return `<div class="reglages-page">
-      <section class="reglage-bloc" aria-labelledby="titre-reglages-planning">
-        <div class="reglage-bloc-entete">
-          <h2 id="titre-reglages-planning">Planning &amp; rythme</h2>
-          <p class="doux">Ajuste tes dates et le nombre de stations prévues chaque jour.</p>
-        </div>
+    const depart = Number(r.rangDepart) || 1;
+    const bareme = baremeDe(r);
+    const gagnees = [...meilleuresNotes(tentatives).values()].reduce((n, note) => n + gainPlaces(note, bareme), 0);
+    const carte = (id, titre, aide, corps) => `<section class="reglage-bloc" aria-labelledby="titre-${id}">
+        <div class="reglage-bloc-entete"><h2 id="titre-${id}">${titre}</h2><p class="doux">${aide}</p></div>
+        ${corps}
+      </section>`;
+    const planning = carte('planning', 'Planning', 'Tes dates et le nombre de stations prévues chaque jour.', `
         <div class="reglage-grille">
           <label>Date de départ<input type="date" id="dateDepart" max="${r.dateEcos}" value="${r.dateDepart || auj}"></label>
           <label>Date des ECOS<input type="date" id="dateEcos" min="${r.dateDepart || ''}" value="${r.dateEcos}"></label>
@@ -194,78 +214,85 @@ const ECRANS = {
           ${nombre('stationsParSoir', 'Stations par soir')}
           ${nombre('stationsParJourWeekend', 'Stations par jour de week-end')}
         </div>
-        <div class="reglage-actions-principales">
-          <button type="button" id="sauver">Enregistrer les réglages</button>
+        <div class="reglage-actions-principales"><button type="button" id="sauver">Enregistrer le planning</button></div>`);
+    const jeu = carte('jeu', 'Jeu', 'Un jeu de motivation, pas une prévision de ton classement.', `
+        <div class="rang-depart">
+          <label for="rangDepart">Rang de départ</label>
+          <div><input type="number" id="rangDepart" min="1" max="100000" step="1" inputmode="numeric" value="${depart}" data-gagnees="${gagnees}"><button type="button" id="sauver-rang">Enregistrer</button></div>
+          <p id="apercu-rang" aria-live="polite">${phraseRang(depart, gagnees)}</p>
+          <p id="rang-info" role="status"></p>
         </div>
-      </section>
-      <section class="reglage-bloc" aria-labelledby="titre-reglages-app">
-        <div class="reglage-bloc-entete">
-          <h2 id="titre-reglages-app">Application</h2>
-          <p class="doux">Préférences d’affichage et suivi du compte.</p>
-        </div>
+        ${blocBareme(r)}`);
+    const apparence = carte('apparence', 'Apparence', 'Clair ou sombre, sur cet appareil.', `
+        <div class="reglage-liste"><div class="reglage-ligne">
+          <div class="reglage-ligne-info"><strong>Thème</strong><small class="doux" id="theme-etat">${sombre() ? 'Mode sombre actif' : 'Mode clair actif'}</small></div>
+          <button type="button" id="theme">${sombre() ? '☀️ Mode clair' : '🌙 Mode sombre'}</button>
+        </div></div>`);
+    const compte = carte('compte', 'Compte et synchro', 'Retrouve tes données sur tous tes appareils.', `
         <div class="reglage-liste">
-          <div class="reglage-ligne">
-            <div class="reglage-ligne-info">
-              <strong>Apparence</strong>
-              <small class="doux" id="theme-etat">${sombre() ? 'Mode sombre actif' : 'Mode clair actif'}</small>
-            </div>
-            <button type="button" id="theme">${sombre() ? '☀️ Mode clair' : '🌙 Mode sombre'}</button>
-          </div>
-          <div class="reglage-ligne">
-            <div class="reglage-ligne-info">
-              <strong>Synchronisation</strong>
-              <small class="doux">Multi-appareils</small>
-            </div>
-            <span class="sync-statut"><i class="pastille-sync" aria-hidden="true"></i>${syncLabel}</span>
-          </div>
-          <div class="reglage-ligne">
-            <div class="reglage-ligne-info">
-              <strong>Rang de départ</strong>
-              <small class="doux">Référence du rang virtuel</small>
-            </div>
-            <span class="reglage-valeur">${Number(r.rangDepart || 0).toLocaleString('fr-FR')}</span>
-          </div>
+          <div class="reglage-ligne"><div class="reglage-ligne-info"><strong>Compte Google</strong><small class="doux adresse">${email ? echapper(email) : 'Non connecté'}</small></div></div>
+          ${email ? `<div class="reglage-ligne"><div class="reglage-ligne-info"><strong>Synchronisation</strong></div>
+            <span class="sync-statut"><i class="pastille-sync" aria-hidden="true"></i><span id="sync-statut-texte">${syncLabel}</span></span></div>` : ''}
         </div>
-      </section>
-      ${blocBareme(r)}
-      <details id="reglages-avances" class="reglages-avances"${avancesOuvert ? ' open' : ''}>
-        <summary>
-          <span class="avances-titre">
-            <strong>Réglages avancés</strong>
-            <small class="doux">Sauvegarde, export et importation de stations</small>
-          </span>
-        </summary>
-        <div class="avances-corps">
-          ${BLOC_SAUVEGARDE}
-          <div class="avances-section">
-            <h3>Importer des stations</h3>
-            <p class="doux">ZIP ou HTML de la page DocECOS enregistrée, ou CSV.</p>
-            <input type="file" id="fichier" aria-label="Fichier à importer" accept=".zip,.html,.htm,.csv">
-            <div id="apercu" aria-live="polite"></div>
-          </div>
+        <div class="reglage-actions-principales">${email
+          ? '<button type="button" id="se-deconnecter" class="danger">Se déconnecter</button>'
+          : '<button type="button" id="se-connecter">Se connecter avec Google</button>'}</div>`);
+    const sauvegarde = carte('sauvegarde', 'Sauvegarde et import', 'Garde une copie de tes données ou ajoute des stations.', `
+        ${BLOC_SAUVEGARDE}
+        <div class="avances-section">
+          <h3>Importer des stations</h3>
+          <p class="doux">ZIP ou HTML de la page DocECOS enregistrée, ou CSV.</p>
+          <input type="file" id="fichier" aria-label="Fichier à importer" accept=".zip,.html,.htm,.csv">
+          <div id="apercu" aria-live="polite"></div>
         </div>
-      </details>
-      ${hasDemo ? '<div class="reglages-demo"><button type="button" id="demo" class="danger">Supprimer les données de démonstration</button></div>' : ''}
-    </div>`;
+        ${hasDemo ? '<div class="reglages-demo"><button type="button" id="demo" class="danger">Supprimer les données de démonstration</button></div>' : ''}`);
+    return `<div class="reglages-page"><div class="reglages-col">${planning}${jeu}</div><div class="reglages-col">${apparence}${compte}${sauvegarde}</div></div>`;
   }
 };
 
+const phraseRang = (depart, gagnees) => depart >= 1
+  ? `Rang obtenu : <b>${nombreFr(Math.max(1, depart - gagnees))}</b> <span class="doux">(${nombreFr(gagnees)} places gagnées avec tes notes)</span>`
+  : 'Le rang de départ doit être au moins 1.';
+
+vue.addEventListener('input', e => {
+  if (e.target.id !== 'rangDepart') return;
+  vue.querySelector('#apercu-rang').innerHTML = phraseRang(Math.round(Number(e.target.value)), Number(e.target.dataset.gagnees));
+  vue.querySelector('#rang-info').textContent = '';
+});
+vue.addEventListener('click', async e => {
+  if (e.target.id === 'se-connecter') document.querySelector('#google').click();
+  if (e.target.closest('a[data-experts]')) expertsOuvert = true;
+  if (e.target.id !== 'sauver-rang') return;
+  const rang = Math.round(Number(vue.querySelector('#rangDepart').value));
+  if (!(rang >= 1 && rang <= 100000)) {
+    vue.querySelector('#rang-info').textContent = 'Saisis un rang entre 1 et 100 000.';
+    return;
+  }
+  try {
+    const r = await lire('reglages', 'principal');
+    await enregistrer('reglages', { ...r, rangDepart: rang });
+    await afficher();
+    vue.querySelector('#rang-info').textContent = 'Rang de départ enregistré.';
+  } catch (err) { erreur(err); }
+});
+
 async function afficher() {
+  // Ancien lien de « Débloquer spé/villes »
+  if (location.hash === '#debloque') history.replaceState(null, '', '#progression/debloque');
   const nom = location.hash.slice(1) in ECRANS ? location.hash.slice(1) : 'aujourdhui';
   const d = await donnees();
   document.querySelector('#titre').textContent = TITRES[nom];
   const restant = Math.round((new Date(d.reglages.dateEcos) - new Date(jour())) / 864e5);
   document.querySelector('#compte').textContent = restant > 0 ? `ECOS dans ${restant} jours` : '';
-  {
-    const bareme = baremeDe(d.reglages), x = xp(d.tentatives, bareme), nv = niveauXp(x, bareme);
-    niveauActuel = nv.n;
-    const rangActuel = places(d.tentatives, d.reglages.rangDepart, bareme);
-    document.querySelector('#rang').innerHTML = `${perso(rangTenue(nv.n))}<span class="xp"><b>Niveau ${nv.n} · ${titreNiveau(nv.n)}</b><i style="--v:${nv.pct}"></i><small>${x.toLocaleString('fr-FR')} XP · encore ${nv.reste} pour le niveau ${nv.n + 1}</small></span><span class="place">🏆 rang virtuel<b>${rangActuel.toLocaleString('fr-FR')}</b><small class="gain-places">+${Math.max(0, d.reglages.rangDepart - rangActuel).toLocaleString('fr-FR')}</small></span>`;
-  }
+  const { nv, rang } = resume(d);
+  const pastille = document.querySelector('#rang');
+  pastille.innerHTML = `<b>Niv. ${nv.n}</b><span><span aria-hidden="true">🏆</span> ${nombreFr(rang)}</span>`;
+  pastille.setAttribute('aria-label', `Niveau ${nv.n}, rang virtuel ${nombreFr(rang)} : voir les progrès`);
   vue.innerHTML = (nom !== 'aujourdhui' ? '' : d.stations.length ? '' : '<p class="alerte">Commencez par <a href="#reglages">importer vos stations</a>.</p>') +
     ECRANS[nom](d);
-  document.querySelectorAll('nav a').forEach(a =>
-    a.hash === `#${nom}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  monterGraphique(vue, d, echapper);
+  document.querySelectorAll('nav a, #engrenage').forEach(a =>
+    a.hash === `#${nom.split('/')[0]}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 
 const erreur = e => {
@@ -281,16 +308,17 @@ ouvrir().then(() => {
   document.querySelector('#accueil').hidden = !!localStorage.getItem('ecos-connecte');
   vue.classList.add('entree'); setTimeout(() => vue.classList.remove('entree'), 900);
   addEventListener('hashchange', () => {
-    if (location.hash !== '#reglages') avancesOuvert = false;
+    if (location.hash !== '#reglages') expertsOuvert = false;
     const changer = () => afficher().then(() => { scrollTo(0, 0); vue.classList.remove('entree'); void vue.offsetWidth; vue.classList.add('entree'); clearTimeout(fin); fin = setTimeout(() => vue.classList.remove('entree'), 900); }).catch(erreur);
     document.startViewTransition ? document.startViewTransition(changer) : changer();
   });
   vue.addEventListener('toggle', e => {
-    if (e.target.id === 'reglages-avances') avancesOuvert = e.target.open;
+    if (e.target.id === 'reglages-experts') expertsOuvert = e.target.open;
+    if (e.target.id === 'aide-jeu') aideOuverte = e.target.open;
   }, true);
   brancherSaisie(vue, afficher, feter);
   brancherExport(vue, afficher);
-  brancherStations(vue, () => afficher().catch(erreur));
+  brancherStations(vue, () => afficher().catch(erreur), echapper);
   brancherSemaine(vue, () => afficher().catch(erreur));
   brancherProgression(vue, () => afficher().catch(erreur));
   document.addEventListener('visibilitychange', () => document.hidden || location.hash === '#reglages' || document.querySelector('dialog[open]') || afficher().catch(erreur));
@@ -420,14 +448,11 @@ function lireChamps(r) {
 function lireBareme(r) {
   const erreurSaisie = m => Object.assign(new Error(m), { saisie: true });
   const n = id => Number(vue.querySelector(`#${id}`).value.replace(',', '.'));
-  const rang = Math.round(n('rangDepart'));
-  if (!(rang >= 1)) throw erreurSaisie('Le rang de départ doit être au moins 1.');
   const paliers = [0, 1, 2].map(i => ({ seuil: n(`bareme-seuil-${i}`), gain: Math.round(n(`bareme-gain-${i}`)) }));
   if (paliers.some(p => !(p.seuil >= 0 && p.seuil <= 20) || !(p.gain >= 0))) throw erreurSaisie('Les seuils doivent être entre 0 et 20, et les places gagnées positives.');
   if (new Set(paliers.map(p => p.seuil)).size < paliers.length) throw erreurSaisie('Deux paliers ne peuvent pas avoir le même seuil.');
   const xpNiveau = Math.round(n('bareme-xpNiveau'));
   if (!(xpNiveau >= 1)) throw erreurSaisie('L’XP de base d’un niveau doit être au moins 1.');
-  r.rangDepart = rang;
   r.bareme = baremeDe({ bareme: { paliers, xpTentative: n('bareme-xpTentative'), xpParPoint: n('bareme-xpParPoint'),
     xpPremiere: n('bareme-xpPremiere'), xpNiveau } });
 }
@@ -482,6 +507,8 @@ vue.addEventListener('click', async e => {
       const ordre = duJour.reduce((m, a) => Math.max(m, a.ordre ?? -1), -1) + 1;
       dernierRetrait = null;
       if (info.dataset.mode === 'retrait') { info.hidden = true; clearTimeout(info._timer); }
+      // Mémorisée comme ajoutée à la main : le planning ne la remplacera pas
+      r.ajoutees = { ...r.ajoutees, [auj]: [...new Set([...(r.ajoutees?.[auj] || []), stationId])] };
       await enregistrer('affectations', { date: auj, stationId, ordre });
       await enregistrer('reglages', r);
       await enregistrer('reglages', { cle: 'planning', jour: auj, signature: signature(r) });
@@ -542,5 +569,5 @@ vue.addEventListener('touchend', e => {
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) changerJour(dx < 0 ? 1 : -1);
 });
 addEventListener('hashchange', () => { if (vuJour) { vuJour = null; afficher(); } });
-brancherDebloque(vue, afficher);
+brancherDebloque(vue);
 brancherRevision(vue);

@@ -36,7 +36,7 @@ export function ecranStations(d, o) {
     <div id="resultats">${resultats()}</div>`;
 }
 
-export function brancherStations(vue, rafraichir) {
+export function brancherStations(vue, rafraichir, echapper) {
   const boite = document.querySelector('#fiche');
   const zone = boite.querySelector('div');
   let id;
@@ -50,7 +50,6 @@ export function brancherStations(vue, rafraichir) {
   });
 
   async function montrer() {
-    const { echapper } = outils;
     const [s, toutes] = await Promise.all([lire('stations', id), tout('tentatives')]);
     const essais = toutes.filter(t => t.stationId === id).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     zone.innerHTML = `<h2>${echapper(s.titre)}</h2><p class="doux">${echapper([s.type, ...s.matieres, ...s.sdd.map(x => `SDD ${numero(x)}`), ...s.domaines].join(', '))}</p>` +

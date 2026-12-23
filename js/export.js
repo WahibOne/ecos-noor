@@ -58,7 +58,7 @@ export async function rappel() {
 }
 
 export const BLOC_SAUVEGARDE = `<div class="avances-section">
-  <h3>Sauvegarde &amp; export</h3>
+  <h3>Sauvegarde et export</h3>
   <p class="doux">Exporte tes données pour les conserver hors de l’application ou les transférer.</p>
   <div class="reglage-boutons">
     <button type="button" id="sauvegarder">Sauvegarder (JSON)</button>

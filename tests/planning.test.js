@@ -179,3 +179,19 @@ test('reportees : station de reprise (< 7 jours) retirée va bien en tête du le
   const p = lancer({ stations, tentatives, reglages: r });
   assert.equal(ids(p, '2027-01-05')[0], 'e');
 });
+
+test('liste figée : une note synchronisée d’un jour précédent (< 7 jours) fait remplacer la station', () => {
+  const stations = nombreux(12);
+  const affectations = ['s000', 's001', 's002', 's003'].map((stationId, ordre) => ({ date: '2027-01-04', stationId, ordre }));
+  const jourVu = o => ids(lancer({ stations, affectations, figer: true, ...o }), '2027-01-04');
+  const tentatives = [essai('s001', '2027-01-02', 12)];
+  assert.deepEqual(jourVu({ tentatives }), ['s000', 's002', 's003', 's004']);
+  // 7 jours ou plus, ou notée aujourd'hui : elle reste
+  assert.deepEqual(jourVu({ tentatives: [essai('s001', '2026-12-28', 12)] }), ['s000', 's001', 's002', 's003']);
+  assert.deepEqual(jourVu({ tentatives: [...tentatives, essai('s001', '2027-01-04', 15)] }), ['s000', 's001', 's002', 's003']);
+  // Reportée ou ajoutée à la main : elle reste
+  assert.ok(jourVu({ tentatives, reglages: { ...R, reportees: { '2027-01-03': ['s001'] } } }).includes('s001'));
+  assert.ok(jourVu({ tentatives, reglages: { ...R, ajoutees: { '2027-01-04': ['s001'] } } }).includes('s001'));
+  // Report déjà soldé par une note plus récente : remplacée
+  assert.ok(!jourVu({ tentatives, reglages: { ...R, reportees: { '2027-01-01': ['s001'] } } }).includes('s001'));
+});

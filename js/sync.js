@@ -12,6 +12,7 @@ async function lireTable(table, ordre) {
     let q = client.from(table).select('*');
     for (const c of ordre) q = q.order(c);
     const page = verifier(await q.range(lignes.length, lignes.length + 999));
+    if (quitte) throw new Error('Déconnexion en cours.');
     lignes.push(...page);
     if (page.length < 1000) return lignes;
   }
@@ -97,24 +98,47 @@ async function synchroniserTable(t, base) {
   return { base: r.base, change: r.ecrire.length + r.retirer.length > 0 };
 }
 
+// Dernier compte connecté sur cet appareil ({ id, email }) : sert à l'affichage et à protéger les données locales
+const lireCompte = () => { try { return JSON.parse(localStorage.getItem('ecos-compte')) || {}; } catch { return {}; } };
+const CLE_SESSION = 'sb-wvoqenrhhfnlanhchidd-auth-token';
+// La session enregistrée reste là hors ligne, même quand son jeton d'accès a expiré
+export function etatCompte() {
+  try { return { email: JSON.parse(localStorage.getItem(CLE_SESSION))?.user?.email || '' }; } catch { return { email: '' }; }
+}
+let quitte = false; // déconnexion en cours : une réponse reçue sans session ne doit rien effacer ici
+const delai = (promesse, ms) => Promise.race([promesse, new Promise(ok => setTimeout(() => ok(false), ms))]);
+
+function marquer(statut) {
+  document.documentElement.dataset.sync = statut;
+  const texte = document.querySelector('#sync-statut-texte');
+  if (texte) texte.textContent = { ok: 'À jour', cours: 'Synchronisation…', erreur: 'Erreur' }[statut];
+}
+
 export async function brancherSync(rafraichir) {
   const zone = document.querySelector('#sync');
   const etat = zone.querySelector('span'), bouton = zone.querySelector('button');
-  let session, enCours, minuteur;
+  let session, enCours, minuteur, deconnexion = false;
 
   const accueil = document.querySelector('#accueil');
   const connecter = async () => {
+    if (!navigator.onLine) {
+      accueil.querySelector('#accueil-info').textContent = etat.textContent = 'Pas de connexion internet. Réessaie une fois en ligne.';
+      return;
+    }
     const { error } = await client.auth.signInWithOAuth({ provider: 'google',
       options: { redirectTo: location.origin + location.pathname } });
     if (error) accueil.querySelector('#accueil-info').textContent = etat.textContent = error.message;
   };
   accueil.querySelector('#google').addEventListener('click', connecter);
 
-  async function synchroniser() {
-    if (!session || enCours) return;
-    enCours = true;
+  // Renvoie true si tout a été synchronisé
+  function synchroniser() {
+    if (!session) return Promise.resolve(false);
+    return enCours ||= executer().finally(() => { enCours = null; });
+  }
+  async function executer() {
     etat.textContent = 'Synchronisation…';
-    document.documentElement.dataset.sync = 'cours';
+    marquer('cours');
     try {
       if (!verifier(await client.rpc('is_allowed'))) {
         await client.auth.signOut();
@@ -125,6 +149,19 @@ export async function brancherSync(rafraichir) {
         accueil.querySelector('#accueil-info').textContent = 'Ce compte n’est pas autorisé. Choisis-en un autre.';
         throw new Error('Ce compte n’est pas autorisé.');
       }
+      // Un autre compte mélangerait ou effacerait les données de l'appareil : on refuse
+      const connu = lireCompte();
+      if (connu.id && connu.id !== session.user.id) {
+        await client.auth.signOut({ scope: 'local' });
+        session = null;
+        localStorage.removeItem('ecos-connecte');
+        accueil.hidden = false;
+        bouton.textContent = 'Se connecter avec Google';
+        const message = `Cet appareil contient les données de ${connu.email}. Connecte-toi avec ce compte.`;
+        accueil.querySelector('#accueil-info').textContent = message;
+        throw new Error(message);
+      }
+      localStorage.setItem('ecos-compte', JSON.stringify({ id: session.user.id, email: session.user.email }));
       const memoire = JSON.parse(localStorage.getItem('ecos-sync') || '{}');
       let change = false;
       for (const t of TABLES) {
@@ -135,16 +172,64 @@ export async function brancherSync(rafraichir) {
       }
       etat.textContent = 'Synchronisé';
       zone.hidden = true;
-      document.documentElement.dataset.sync = 'ok';
+      marquer('ok');
       if (change && !document.querySelector('dialog[open]')) await rafraichir();
+      return true;
     } catch (e) {
       console.error(e);
       zone.hidden = !!session;
-      document.documentElement.dataset.sync = 'erreur';
+      marquer('erreur');
       etat.textContent = `Non synchronisé : ${e.message}`;
-    } finally { enCours = false; }
+      return false;
+    }
   }
-  const bientot = () => { clearTimeout(minuteur); minuteur = setTimeout(synchroniser, 3000); };
+  const bientot = () => { clearTimeout(minuteur); if (!deconnexion) minuteur = setTimeout(synchroniser, 3000); };
+
+  // Déconnexion : confirmation, synchronisation, puis retour à l'accueil. Les données locales restent.
+  const boite = document.querySelector('#deconnexion');
+  const texte = boite.querySelector('p'), oui = boite.querySelector('#deconnexion-oui'), non = boite.querySelector('#deconnexion-non');
+  let forcer = false, tentative = 0;
+  document.addEventListener('click', e => {
+    if (e.target.id !== 'se-deconnecter') return;
+    forcer = false;
+    texte.textContent = 'Tes données restent sur cet appareil. Il faudra internet pour te reconnecter et les retrouver.';
+    oui.textContent = 'Se déconnecter';
+    oui.disabled = false;
+    boite.showModal();
+  });
+  non.addEventListener('click', () => boite.close());
+  boite.addEventListener('close', () => { tentative++; deconnexion = false; });
+  boite.addEventListener('cancel', e => quitte && e.preventDefault());
+  oui.addEventListener('click', async () => {
+    const numero = ++tentative;
+    deconnexion = true;
+    clearTimeout(minuteur);
+    oui.disabled = true;
+    if (!forcer) {
+      texte.textContent = 'Synchronisation avant la déconnexion…';
+      const reussi = navigator.onLine && await delai((async () => {
+        await enCours; // une synchro déjà lancée peut avoir manqué les derniers changements
+        session ||= (await client.auth.getSession()).data.session;
+        return synchroniser();
+      })(), 15000);
+      if (numero !== tentative) return; // annulé entre-temps
+      if (!reussi) {
+        forcer = true;
+        texte.textContent = `${navigator.onLine ? 'La synchronisation a échoué.' : 'Tu es hors ligne.'} Tes derniers changements ne sont peut-être pas sauvegardés en ligne. Si tu te déconnectes, ils restent sur cet appareil, mais tu ne pourras plus ouvrir l’application avant de te reconnecter avec internet.`;
+        oui.textContent = 'Se déconnecter quand même';
+        oui.disabled = false;
+        return;
+      }
+    }
+    non.disabled = true;
+    quitte = true;
+    try { await delai(client.auth.signOut({ scope: 'local' }), 4000); } catch (e) { console.error(e); }
+    // Hors ligne, Supabase peut garder la session : on l'enlève nous-mêmes
+    localStorage.removeItem(CLE_SESSION);
+    localStorage.removeItem('ecos-connecte');
+    location.hash = '';
+    location.reload();
+  });
 
   bouton.addEventListener('click', async () => {
     return session ? synchroniser() : connecter();
@@ -155,6 +240,7 @@ export async function brancherSync(rafraichir) {
 
   session = (await client.auth.getSession()).data.session;
   zone.hidden = !!session;
+  if (location.hash === '#reglages') await rafraichir();
   if (session) { localStorage.setItem('ecos-connecte', '1'); accueil.hidden = true; }
   bouton.textContent = session ? 'Synchroniser' : 'Se connecter avec Google';
   await synchroniser();

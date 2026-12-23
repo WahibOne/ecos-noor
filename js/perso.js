@@ -26,7 +26,12 @@ ${toque ? '<path d="M24 0l17 6-17 6L7 6z" fill="#1E293B"/><path d="M38 7v9" stro
 </svg>`;
 }
 
-export const galerie = niveau => `<div class="tenues">${TENUES.map(({ nom }, i) => {
-  const ok = i <= rangTenue(niveau);
-  return `<figure class="${ok ? '' : 'verrou'}">${perso(i, 56)}<figcaption>${nom}<small>${ok ? 'Débloquée' : `Niveau ${2 * i + 1}`}</small></figcaption></figure>`;
-}).join('')}</div>`;
+// Les 10 tenues en chemin : acquises, position actuelle, puis la suite en gris
+export const parcours = niveau => {
+  const ici = rangTenue(niveau);
+  return `<div class="parcours" role="list" aria-label="Parcours des tenues">${TENUES.map(({ nom }, i) => {
+    const etat = i < ici ? 'fait' : i === ici ? 'ici' : i === ici + 1 ? 'suite' : 'verrou';
+    const legende = etat === 'ici' ? 'Toi' : etat === 'suite' ? `Niv. ${2 * i + 1}` : '';
+    return `<figure role="listitem" class="${etat}" title="${nom}">${perso(i, 40)}<figcaption>${legende}</figcaption></figure>`;
+  }).join('')}</div>`;
+};

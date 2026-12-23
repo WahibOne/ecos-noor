@@ -1,4 +1,6 @@
 // Calcul pur : aucune dépendance au navigateur. Les dates sont des chaînes AAAA-MM-JJ.
+import { chrono } from './essais.js';
+
 export const plus = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const semaine = d => new Date(d).getUTCDay(); // 0 = dimanche, 6 = samedi
 const ecart = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
@@ -62,7 +64,7 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
   const dernier = new Map(); // id -> { date, note }
   const dernierReel = new Map(); // id -> date de la dernière note saisie ici (hors import)
   const premiers = new Map(); // id -> date du premier essai
-  for (const t of [...tentatives].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)) {
+  for (const t of [...tentatives].sort(chrono)) {
     if (!connues.has(t.stationId)) continue;
     dernier.set(t.stationId, { date: t.date, note: t.note });
     if (!t.importee) dernierReel.set(t.stationId, t.date);
@@ -81,8 +83,20 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
   const duJour = toutDuJour.filter(a => !importeeSeule(a) && (!exclue(a.stationId, aujourdhui) || faitReel(a)));
   const gele = figer && duJour.length > 0 && duJour.length === toutDuJour.length;
   // Sans gel, on conserve seulement ce qui a déjà été fait aujourd'hui
-  const gardees = (gele ? duJour : duJour.filter(faitReel).slice(0, capacite(aujourdhui, reglages)))
+  let gardees = (gele ? duJour : duJour.filter(faitReel).slice(0, capacite(aujourdhui, reglages)))
     .map(a => a.stationId);
+  // Liste figée : la synchro a pu apporter depuis une note d'un autre appareil. Une station notée un jour
+  // précédent depuis moins de 7 jours est remplacée, sauf si elle est reportée ou ajoutée à la main.
+  const reportee = id => Object.entries(reglages.reportees || {}).some(([orig, ids]) =>
+    orig <= aujourdhui && (!reglages.dateDepart || orig >= reglages.dateDepart) &&
+    ids?.includes(id) && !(vraiDernier.get(id)?.date >= orig));
+  const perimee = id => {
+    const date = vraiDernier.get(id)?.date;
+    return date < aujourdhui && ecart(date, aujourdhui) < 7 &&
+      !reportee(id) && !reglages.ajoutees?.[aujourdhui]?.includes(id);
+  };
+  const aRemplacer = gele ? gardees.filter(perimee).length : 0;
+  if (aRemplacer) gardees = gardees.filter(id => !perimee(id));
 
   const jamais = new Set(stations.filter(s => !dernier.has(s.id)).map(s => s.id));
   let fin = [...premiers.values()].sort().at(-1) || null;
@@ -150,9 +164,9 @@ export function planifier({ aujourdhui, stations, tentatives, affectations, regl
   for (let d = aujourdhui; d < reglages.dateEcos; d = plus(d, 1)) {
     const max = capacite(d, reglages);
     const liste = d === aujourdhui ? [...gardees] : [];
-    if (!(d === aujourdhui && gele)) {
-      for (let id; liste.length < max && (id = choisir(d));) { liste.push(id); placer(id, d); }
-    }
+    // Liste du jour figée : on ne complète que les stations remplacées
+    const cible = d === aujourdhui && gele ? liste.length + aRemplacer : max;
+    for (let id; liste.length < cible && (id = choisir(d));) { liste.push(id); placer(id, d); }
     liste.forEach((stationId, ordre) => resultat.push({ date: d, stationId, ordre }));
     jours.push({ date: d, capacite: max });
   }
