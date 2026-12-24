@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cartes, nomIcone, ancienEssentiel, ordonnerErreurs, fusionnerQuestions, paginerThemes } from '../js/fiche.js';
+import { pageFiche, fusionnerQuestions } from '../js/fiche.js';
 import { lireReponse, choisirQuestions, repondre, ratee, historique, melanger } from '../js/revision.js';
 
 test('réponse entourée de texte, questions invalides écartées', () => {
@@ -37,41 +37,20 @@ test('le mélange garde tous les choix sans toucher à l’original', () => {
   assert.deepEqual([...m].sort(), l);
 });
 
-const NOUVELLE = { version: 2, patient: { qui: 'M. X', motif: 'douleur', chiffres: [{ valeur: '52 ans', legende: 'âge' }] }, mission: 'Explorer.',
-  retenir: ['a', 'b', 'c'], themes: [{ titre: 'Contexte', icone: 'inconnue', motsCles: ['travail'], detail: 'd', horsGrille: true }],
-  erreurs: [{ oubli: 'Demander l’accord', phrase: 'Êtes-vous d’accord ?' }], pieges: [], aVerifier: ['seuil'], memo: '',
-  questions: [{ q: 'Q1 ?', choix: ['a', 'b'], bonne: 0, explication: 'e' }] };
-const noms = f => cartes(f, { titre: 'S', matiere: 'Cardiologie' }).cartes.map(c => c.nom);
-
-test('nouveau format : une carte par rubrique remplie, icône inconnue remplacée', () => {
-  const f = lireReponse(JSON.stringify(NOUVELLE));
-  assert.equal(f.version, 2);
-  assert.deepEqual(noms(f), ['Patient', 'À retenir', 'Mon plan', 'Mes erreurs', 'À vérifier', 'Pour finir']);
-  assert.equal(nomIcone('inconnue'), 'stethoscope');
-  assert.match(cartes(f, { titre: 'S' }).cartes[2].html, /hors grille/);
+test('fiche d’une page : chaque erreur avec sa phrase et le pourquoi', () => {
+  const f = lireReponse('{"erreurs":[{"oubli":"Demander l’accord","phrase":"« D’accord ? »","pourquoi":"Communication.","horsGrille":true}],"aVerifier":["seuil"],"questions":[]}');
+  const html = pageFiche(f);
+  for (const t of ['Pourquoi c’est noté', 'Communication.', 'hors grille', 'À vérifier']) assert.ok(html.includes(t), t);
+  assert.ok(!html.includes('« «'));
 });
 
-test('ancien format : préfixes en tuiles, erreurs conservées', () => {
-  const f = lireReponse('{"essentiel":["Alimentation : sodas, grignotage (soir, nuit)","Toujours demander l’accord"],"erreurs":["Oubli du sommeil"],"pieges":["p"],"aVerifier":[],"questions":[]}');
-  assert.equal(f.version, undefined);
-  assert.deepEqual(noms(f), ['À retenir', 'Mon plan', 'Mes erreurs', 'Pièges']);
-  const [t] = ancienEssentiel(f.essentiel).themes;
-  assert.deepEqual([t.titre, t.icone, t.motsCles], ['Alimentation', 'assiette', ['sodas', 'grignotage (soir, nuit)']]);
-});
-
-test('les « À revoir » passent en premier', () => {
-  const l = ordonnerErreurs(['un', 'deux', 'trois'], { un: 'su', trois: 'revoir' });
-  assert.deepEqual(l.map(e => e.oubli), ['trois', 'deux', 'un']);
+test('anciennes fiches : erreurs en texte simple toujours affichées', () => {
+  const html = pageFiche({ erreurs: ['Oubli du sommeil'], essentiel: ['x'], questions: [] });
+  assert.ok(html.includes('Oubli du sommeil') && html.includes('Ancienne fiche'));
+  assert.ok(pageFiche({ essentiel: ['Contexte : travail'], erreurs: [] }).includes('Contexte : travail'));
 });
 
 test('refaire la fiche : questions et progression gardées, sans doublon', () => {
   const l = fusionnerQuestions([{ q: 'Quel examen ?', boite: 3, vu: '2026-01-01' }], [{ q: 'quel  examen', boite: 0 }, { q: 'Autre ?', boite: 0 }, { q: 'autre', boite: 0 }]);
   assert.deepEqual(l.map(q => [q.q, q.boite]), [['Quel examen ?', 3], ['Autre ?', 0]]);
-});
-
-test('plan : trois tuiles au plus par carte, moins si elles sont chargées', () => {
-  const t = mots => ({ titre: 't', motsCles: mots });
-  assert.deepEqual(paginerThemes(Array(6).fill(t(['a', 'b']))).map(p => p.length), [3, 3]);
-  const charge = t(Array(6).fill('quatre mots assez longs ici'));
-  assert.ok(paginerThemes(Array(6).fill(charge)).every(p => p.length <= 2));
 });

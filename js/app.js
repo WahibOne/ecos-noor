@@ -15,7 +15,7 @@ import { perso, rangTenue, parcours } from './perso.js';
 import { ecranDebloque, brancherDebloque } from './debloque.js';
 import { ecranSemaine, brancherSemaine } from './semaine.js';
 
-const TITRES = { quiz: 'Quiz', 'progression/debloque': 'Progrès', 'progression/badges': 'Progrès', aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progrès', reglages: 'Réglages' };
+const TITRES = { quiz: 'Quiz et fiches', 'progression/debloque': 'Progrès', 'progression/badges': 'Progrès', aujourdhui: 'Aujourd’hui', planning: 'Planning', stations: 'Stations', progression: 'Progrès', reglages: 'Réglages' };
 const NIVEAUX = [['jamais', 'Jamais faite'], ['faible', 'À revoir'], ['moyen', 'Moyen'], ['bien', 'Bien'], ['top', 'Excellent']];
 const vue = document.querySelector('#vue');
 let expertsOuvert = false;
@@ -60,7 +60,7 @@ function carte(s, saisir, retirable = false) {
   const boutons = btnNote ? `<div class="actions-carte">${btnAction}${btnNote}</div>` : btnRetirer && btnAction ? `<div class="actions-carte">${btnRetirer}${btnAction}</div>` : (btnRetirer || btnAction);
   return `<li class="station${s.faite ? ' faite' : ''}" style="--c:var(--${cle})">${titre}
     <span class="doux">${echapper(s.sdd.map(x => `SDD ${x.replace(/^SDD\s*/, '')}`).join(', '))}</span>
-    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div><div class="actions-carte"><button type="button" class="revision" data-id="${echapper(s.id)}">Fiche</button></div>${boutons}</div></li>`;
+    <div class="pied"><div class="puces">${s.matieres.map(m => `<span class="puce puce-matiere" style="--mc:${couleurMatiere(m)}">${echapper(m)}</span>`).join('')}${puce(s.type, s.type)}${puce(cle, s.note == null ? nom : `${String(s.note).replace('.', ',')}/20, ${nom}`)}${s.faite ? puce('bien', '✓ Faite aujourd’hui') : ''}</div><div class="actions-carte"><button type="button" class="revision" data-id="${echapper(s.id)}">${s.aFiche ? 'Fiche ✓' : '+ Fiche'}</button></div>${boutons}</div></li>`;
 }
 const liste = (l, saisir, retirable) => l.length ? `<ul>${l.map(s => carte(s, saisir, retirable)).join('')}</ul>` : '<p class="doux">Aucune station ici.</p>';
 
@@ -89,7 +89,8 @@ async function donnees() {
   tentatives.sort(chrono);
   const notes = new Map(tentatives.map(t => [t.stationId, t.note]));
   const duJour = new Set(tentatives.filter(t => t.date === jour() && !t.importee).map(t => t.stationId));
-  stations.forEach(s => { s.note = notes.get(s.id); s.faite = duJour.has(s.id); });
+  const fiches = new Set((await tout('reglages')).map(r => r.cle));
+  stations.forEach(s => { s.note = notes.get(s.id); s.faite = duJour.has(s.id); s.aFiche = fiches.has(`fiche:${s.id}`); });
   affectations.sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre);
   return { plan, tentatives, stations, affectations, reglages, parId: new Map(stations.map(s => [s.id, s])) };
 }

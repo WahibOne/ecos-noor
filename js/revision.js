@@ -2,39 +2,25 @@
 import { lire, enregistrer, tout } from './db.js';
 import { jour } from './seed.js';
 import { plus } from './planning.js';
-import { normaliser } from './stats.js';
-import { esc, nettoyer, aDuContenu, cartes, couleurFiche, fusionnerQuestions, ico } from './fiche.js';
+import { normaliser, couleurMatiere } from './stats.js';
+import { esc, nettoyer, aDuContenu, pageFiche, fusionnerQuestions } from './fiche.js';
 
 const INTERVALLES = [1, 3, 7, 14, 30]; // jours avant le retour d'une question réussie
 const PAR_JOUR = 20;
 const fiches = async () => (await tout('reglages')).filter(r => r.cle.startsWith('fiche:'));
 
 const consigne = titre => `Je révise la station ECOS « ${titre} ». Je joins des captures : sujet, grille d'évaluation notée et explications.
-Fais-moi une fiche très visuelle, qui se lit en 2 minutes, centrée sur mes erreurs et oublis. Elle sera affichée en cartes : écris des mots-clés, pas des paragraphes. Respecte les longueurs maximales et ne répète pas la même information d'une rubrique à l'autre.
+Fais-moi une fiche d'une seule page, uniquement sur mes erreurs et oublis. Écris court.
 
-- patient : qui il est, son motif, 3 ou 4 chiffres ou faits clés (valeur de 12 caractères maximum, légende de 3 mots maximum).
-- mission : ce qu'on attend de moi, 15 mots maximum.
-- retenir : exactement 3 points, 10 mots maximum chacun.
-- themes : 3 à 6 thèmes de la grille. Titre de 2 mots maximum, 2 à 6 mots-clés de 4 mots maximum, détail facultatif de 25 mots maximum.
-- erreurs : uniquement les items ratés sur la grille, 6 maximum, les plus importants d'abord. « oubli » : 8 mots maximum. « phrase » : ce que j'aurais dû dire ou faire, comme à l'oral, 20 mots maximum.
-- pieges : 3 maximum, 12 mots maximum chacun.
-- aVerifier : ce qui est incertain ou à vérifier dans le cours, 3 maximum, 15 mots maximum chacun.
-- memo : moyen mnémotechnique, seulement s'il est facile à retenir, sinon "".
+- erreurs : les items ratés sur la grille, 8 maximum, les plus importants d'abord. « oubli » : 8 mots maximum. « phrase » : ce que j'aurais dû dire ou faire, comme à l'oral, 20 mots maximum. « pourquoi » : pourquoi cet item est dans la grille, 25 mots maximum : ce que l'examinateur évalue et le lien avec la mission du sujet. Pas de cours médical ni de diagnostic sauf si la mission le demande. Si la raison n'est pas donnée par les captures, commence par « À mon avis : ».
+- aVerifier : ce qui est incertain, illisible ou à vérifier, 3 maximum, 15 mots maximum chacun.
 - questions : 5 à 8 questions à choix multiple sur mes erreurs, 4 choix, une seule bonne réponse à des positions variées, explication de 25 mots maximum.
 
-Icônes possibles (une par thème) : assiette, cerveau, coeur, poumon, goutte, rein, estomac, pilule, seringue, thermometre, stethoscope, course, sommeil, bulle, famille, alerte, analyse, orientation.
-Mets "horsGrille": true quand une information vient de tes connaissances et non de la grille. N'invente rien à partir des captures : ce qui est illisible ou absent va dans aVerifier.
+Mets "horsGrille": true quand un item vient de tes connaissances et non de la grille. N'invente rien à partir des captures.
 
 Réponds uniquement avec ce JSON :
-{"version":2,
-"patient":{"qui":"...","motif":"...","chiffres":[{"valeur":"...","legende":"..."}]},
-"mission":"...",
-"retenir":["...","...","..."],
-"themes":[{"titre":"...","icone":"...","motsCles":["..."],"detail":"...","horsGrille":false}],
-"erreurs":[{"oubli":"...","phrase":"...","horsGrille":false}],
-"pieges":["..."],
+{"erreurs":[{"oubli":"...","phrase":"...","pourquoi":"...","horsGrille":false}],
 "aVerifier":["..."],
-"memo":"...",
 "questions":[{"q":"...","choix":["...","...","...","..."],"bonne":0,"explication":"..."}]}`;
 
 export function lireReponse(texte) {
@@ -82,7 +68,8 @@ let courante = null;  // quiz du jour : { q, ordre, reponse }
 let entrainement = null; // { nom, file, n, bons, total, ordre, reponse } : rien n’est enregistré
 let correction = false;
 let recherche = '', matiere = '', seulementRatees = false;
-let donneesQuiz = { liste: [], matieres: new Map() };
+let rechercheFiche = '', sansFiche = false;
+let donneesQuiz = { liste: [], stations: [], matieres: new Map() };
 
 export function ecranQuiz() { return '<div id="quiz"><p class="doux">Chargement…</p></div>'; }
 
@@ -117,7 +104,7 @@ function ecranDuJour() {
   const auj = jour();
   if (courante) return question(courante, `${pluriel(choisirQuestions(donneesQuiz.liste, auj).length + (courante.reponse == null ? 0 : 1), 'question')} aujourd’hui`, 'Raté, elle reviendra demain');
   const faites = historique(donneesQuiz.liste).filter(q => q.vu === auj);
-  if (!faites.length) return `<p class="doux">${donneesQuiz.liste.some(f => f.questions.length) ? 'Rien à réviser aujourd’hui 🌴' : 'Aucune question pour l’instant. Crée une fiche avec le bouton « Fiche » d’une station.'}</p>`;
+  if (!faites.length) return `<p class="doux">${donneesQuiz.liste.some(f => f.questions.length) ? 'Rien à réviser aujourd’hui 🌴' : 'Aucune question pour l’instant. Crée une fiche depuis la section « Fiches ».'}</p>`;
   const bons = faites.filter(q => !ratee(q)).length;
   return `<div class="score-quiz"><p>Quiz du jour terminé 🎉</p><b>${bons}/${faites.length}</b></div>
     <div class="actions-quiz">${bouton('correction', correction ? 'Masquer la correction' : 'Revoir la correction', `aria-expanded="${correction}"`)}${boutonRatees()}</div>
@@ -154,6 +141,23 @@ function ecranToutes() {
     <div id="liste-questions">${listeToutes()}</div>`;
 }
 
+const stationsAvecFiche = () => new Set(donneesQuiz.liste.map(f => f.cle.slice('fiche:'.length)));
+function listeFiches() {
+  const avec = stationsAvecFiche(), texte = normaliser(rechercheFiche).trim();
+  const l = donneesQuiz.stations.filter(s => avec.has(s.id) !== sansFiche && normaliser([s.titre, ...s.matieres].join(' ')).includes(texte))
+    .sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
+  if (!l.length) return `<p class="doux">${texte ? 'Aucune station ne correspond.' : sansFiche ? 'Toutes tes stations ont leur fiche 🎉' : 'Aucune fiche pour l’instant : crée-en une depuis « Sans fiche ».'}</p>`;
+  return `<ul>${l.map(s => `<li class="ligne-fiche"><div><strong>${esc(s.titre)}</strong><small class="doux">${esc(s.matieres.join(', '))}</small></div>
+    <button type="button" class="revision" data-id="${esc(s.id)}" aria-label="${sansFiche ? 'Créer' : 'Ouvrir'} la fiche ${esc(s.titre)}">${sansFiche ? 'Créer' : 'Ouvrir'}</button></li>`).join('')}</ul>`;
+}
+function ecranFiches() {
+  const avec = stationsAvecFiche(), n = donneesQuiz.stations.filter(s => avec.has(s.id)).length;
+  const filtre = (valeur, nom) => bouton('sans-fiche', nom, `data-sans="${valeur}" aria-pressed="${sansFiche === !!valeur}"`);
+  return `<input type="search" id="cherche-fiche" placeholder="Chercher une station" aria-label="Chercher une station" value="${esc(rechercheFiche)}">
+    <div class="filtres-quiz filtres-fiches">${filtre('', `Avec fiche (${n})`)}${filtre('1', `Sans fiche (${donneesQuiz.stations.length - n})`)}</div>
+    <div id="liste-fiches">${listeFiches()}</div>`;
+}
+
 function ecranEntrainement() {
   const e = entrainement;
   const tete = `<div class="tete-entrainement"><b>Entraînement · ${esc(e.nom)}</b>${bouton('quitter', 'Quitter')}</div>`;
@@ -165,16 +169,16 @@ function peindre(vue) {
   const zone = vue.querySelector('#quiz');
   if (!zone) return;
   if (entrainement) { zone.innerHTML = ecranEntrainement(); return; }
-  const onglets = `<div class="sous-onglets">${[['jour', 'Du jour'], ['histo', 'Historique'], ['toutes', 'Toutes les questions']]
+  const onglets = `<div class="sous-onglets">${[['jour', 'Du jour'], ['histo', 'Historique'], ['toutes', 'Toutes les questions'], ['fiches', 'Fiches']]
     .map(([v, nom]) => bouton('vue', nom, `data-vue="${v}" aria-pressed="${v === vueQuiz}"`)).join('')}</div>`;
-  zone.innerHTML = onglets + { jour: ecranDuJour, histo: ecranHistorique, toutes: ecranToutes }[vueQuiz]();
+  zone.innerHTML = onglets + { jour: ecranDuJour, histo: ecranHistorique, toutes: ecranToutes, fiches: ecranFiches }[vueQuiz]();
 }
 
 // Relit les fiches puis redessine ; la question affichée reste en place (retour sur l'application, synchro)
 async function dessiner(vue) {
   if (!vue.querySelector('#quiz')) return;
   const [liste, stations] = await Promise.all([fiches(), tout('stations')]);
-  donneesQuiz = { liste, matieres: new Map(stations.map(s => [s.id, s.matieres])) };
+  donneesQuiz = { liste, stations, matieres: new Map(stations.map(s => [s.id, s.matieres])) };
   // Une question en attente dont la fiche a changé est abandonnée
   if (courante && !aplatir(liste).some(q => q.cle === courante.q.cle && q.i === courante.q.i && q.q === courante.q.q)) courante = null;
   if (!courante) prochaine();
@@ -206,6 +210,10 @@ function brancherQuiz(vue) {
   });
 
   vue.addEventListener('input', e => {
+    if (e.target.id === 'cherche-fiche') {
+      rechercheFiche = e.target.value;
+      vue.querySelector('#liste-fiches').innerHTML = listeFiches();
+    }
     if (e.target.id !== 'cherche-question') return;
     recherche = e.target.value;
     vue.querySelector('#liste-questions').innerHTML = listeToutes();
@@ -241,6 +249,7 @@ function brancherQuiz(vue) {
     const action = b.dataset.quiz, toutes = aplatir(donneesQuiz.liste);
     if (action === 'vue') { vueQuiz = b.dataset.vue; if (vueQuiz === 'jour' && courante?.reponse != null) prochaine(); }
     if (action === 'correction') correction = !correction;
+    if (action === 'sans-fiche') sansFiche = !!b.dataset.sans;
     if (action === 'filtre-ratees') seulementRatees = !seulementRatees;
     if (action === 'entrainer-ratees') entrainer('mes ratées', toutes.filter(ratee));
     if (action === 'entrainer-station') entrainer(toutes.find(q => q.cle === b.dataset.cle)?.titre || '', toutes.filter(q => q.cle === b.dataset.cle));
@@ -259,7 +268,7 @@ function brancherQuiz(vue) {
 export function brancherRevision(vue) {
   const boite = document.querySelector('#revision');
   const zone = boite.querySelector('div');
-  let id, titre, matiere, fiche, themes = [], n = 0;
+  let id, titre, matiere, fiche;
   brancherQuiz(vue);
 
   vue.addEventListener('click', async e => {
@@ -270,7 +279,7 @@ export function brancherRevision(vue) {
     titre = station?.titre || '';
     matiere = station?.matieres?.[0] || '';
     fiche = await lire('reglages', `fiche:${id}`);
-    boite.style.setProperty('--matiere', couleurFiche(matiere));
+    boite.style.setProperty('--matiere', couleurMatiere(matiere || 'divers'));
     if (!boite.open) boite.showModal();
     if (fiche && (aDuContenu(fiche) || fiche.questions.length)) montrer(); else formulaire();
   });
@@ -278,61 +287,11 @@ export function brancherRevision(vue) {
   const entete = (extra = '') => `<div class="f-haut"><b>${esc(titre)}</b>${extra}<button type="button" data-fermer aria-label="Fermer">✕</button></div>`;
 
   function montrer() {
-    const liste = cartes(fiche, { titre, matiere });
-    themes = liste.themes;
-    n = 0;
     zone.innerHTML = `${entete('<button type="button" data-refaire aria-label="Refaire la fiche">✎</button>')}
-      <div class="f-barre" aria-hidden="true">${'<i></i>'.repeat(liste.cartes.length)}</div>
-      <div class="f-piste" tabindex="-1">${liste.cartes.map((c, i) => `<section class="f-vue${c.ton ? ` ${c.ton}` : ''}" aria-label="${c.nom}, carte ${i + 1} sur ${liste.cartes.length}">${c.html}</section>`).join('')}</div>
-      <div class="f-bas"><button type="button" data-pas="-1" aria-label="Carte précédente">‹</button><span aria-live="polite"></span><button type="button" data-pas="1" aria-label="Carte suivante">›</button></div>
-      <div class="f-voile" hidden></div>`;
-    const piste = zone.querySelector('.f-piste');
-    piste.addEventListener('scroll', () => requestAnimationFrame(maj));
-    // Texte trop long : « Voir plus » ouvre le texte entier
-    for (const t of piste.querySelectorAll('.f-coupe')) if (t.scrollHeight > t.clientHeight + 2) {
-      const plus = document.createElement('button');
-      plus.type = 'button';
-      plus.className = 'f-plus';
-      plus.textContent = 'Voir plus';
-      plus.dataset.texte = t.textContent;
-      t.after(plus);
-    }
-    maj();
-    piste.focus();
-  }
-
-  function maj() {
-    const piste = zone.querySelector('.f-piste');
-    if (!piste?.clientWidth) return;
-    const total = piste.children.length;
-    n = Math.round(piste.scrollLeft / piste.clientWidth);
-    zone.querySelectorAll('.f-barre i').forEach((x, i) => x.classList.toggle('vu', i <= n));
-    zone.querySelector('.f-bas span').textContent = `${n + 1} / ${total}`;
-    zone.querySelector('[data-pas="-1"]').disabled = n === 0;
-    zone.querySelector('[data-pas="1"]').disabled = n === total - 1;
-    [...piste.children].forEach((v, i) => v.inert = i !== n);
-  }
-  function aller(i) {
-    const piste = zone.querySelector('.f-piste');
-    if (!piste) return;
-    piste.scrollTo({ left: Math.max(0, Math.min(piste.children.length - 1, i)) * piste.clientWidth,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  }
-
-  function feuille(html) {
-    const voile = zone.querySelector('.f-voile');
-    voile.innerHTML = `<div role="dialog">${html}<button type="button" class="f-action" data-replier>Fermer</button></div>`;
-    voile.hidden = false;
-    voile.querySelector('[data-replier]').focus();
-  }
-  const replier = () => {
-    zone.querySelector('.f-voile').hidden = true;
-    zone.querySelector('.f-piste').focus();
-  };
-  function retourner(flip, dos) {
-    flip.classList.toggle('retourne', dos);
-    flip.querySelector('.f-devant').inert = dos;
-    flip.querySelector('.f-derriere').inert = !dos;
+      <div class="f-page" tabindex="-1">${pageFiche(fiche)}
+      ${fiche.questions.length ? `<button type="button" class="f-action" data-tester>Me tester (${fiche.questions.length})</button>` : ''}
+      <p class="doux">Fiche générée par IA : vérifie avec ton cours.</p></div>`;
+    zone.querySelector('.f-page').focus();
   }
 
   function formulaire() {
@@ -347,48 +306,11 @@ export function brancherRevision(vue) {
       <p id="erreur-fiche" role="alert"></p><button type="button" id="enregistrer-fiche">Enregistrer la fiche</button></div>`;
   }
 
-  boite.addEventListener('keydown', e => {
-    const voile = zone.querySelector('.f-voile');
-    if (e.key === 'Escape' && voile && !voile.hidden) { e.preventDefault(); replier(); return; }
-    const pas = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!pas || !zone.querySelector('.f-piste') || (voile && !voile.hidden)) return;
-    e.preventDefault();
-    zone.querySelector('.f-piste').focus();
-    aller(n + pas);
-  });
-  addEventListener('resize', () => {
-    const piste = zone.querySelector('.f-piste');
-    if (boite.open && piste) piste.scrollLeft = n * piste.clientWidth;
-  });
-
   boite.addEventListener('click', async e => {
     const t = e.target, b = t.closest('button');
     if (b?.hasAttribute('data-fermer')) return boite.close();
     if (b?.hasAttribute('data-refaire')) return formulaire();
     if (b?.hasAttribute('data-retour')) return montrer();
-    if (b?.dataset.pas) return aller(n + Number(b.dataset.pas));
-    if (t.classList.contains('f-voile') || b?.hasAttribute('data-replier')) return replier();
-    if (b?.classList.contains('f-plus')) return feuille(`<p>${esc(b.dataset.texte)}</p>`);
-    if (b?.dataset.themeFiche) {
-      const th = themes[b.dataset.themeFiche];
-      return feuille(`<h3>${ico(th.icone)}${esc(th.titre)}</h3><ul>${th.motsCles.map(m => `<li>${esc(m)}</li>`).join('')}</ul>${th.detail ? `<p>${esc(th.detail)}</p>` : ''}${th.horsGrille ? '<p><span class="f-hg">hors grille</span></p>' : ''}`);
-    }
-    if (b?.classList.contains('f-retour')) return retourner(b.closest('.f-flip'), false);
-    if (b?.dataset.suivi) {
-      const cle = b.parentElement.dataset.cle, valeur = b.dataset.suivi;
-      b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-      // Relue avant écriture : une synchro a pu la changer
-      const f = await lire('reglages', `fiche:${id}`);
-      if (!f) return;
-      f.suivi = { ...f.suivi, [cle]: valeur };
-      await enregistrer('reglages', f);
-      fiche = f;
-      const suivante = n + 1;
-      setTimeout(() => aller(suivante), 300);
-      return;
-    }
-    const devant = t.closest('.f-devant');
-    if (devant) return retourner(devant.closest('.f-flip'), true);
     if (b?.hasAttribute('data-tester')) {
       entrainer(titre, aplatir([fiche]));
       vueQuiz = 'jour';
@@ -419,6 +341,7 @@ export function brancherRevision(vue) {
           questions: remplacer ? lue.questions : fusionnerQuestions(ancienne?.questions, lue.questions),
           ...(ancienne?.suivi && { suivi: ancienne.suivi }) };
         await enregistrer('reglages', fiche);
+        vue.querySelectorAll(`.station .revision[data-id="${CSS.escape(id)}"]`).forEach(x => x.textContent = 'Fiche ✓');
         courante = null;
         montrer();
         dessiner(vue);
